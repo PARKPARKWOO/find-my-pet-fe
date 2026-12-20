@@ -158,7 +158,18 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
             tabIndex={-1}
             className="flex flex-grow justify-center px-4 py-6 md:px-6"
           >
-            <div className="w-full max-w-page">{children}</div>
+            <div className="w-full max-w-page">
+              <aside aria-label="서비스 공지" className="mb-4 print:hidden">
+                <a
+                  href="/notice/fmp-policy"
+                  className="block rounded-lg border bg-muted/30 px-4 py-3 text-sm leading-6 hover:underline"
+                >
+                  <strong className="mr-2">사전 공지</strong>
+                  이용약관 및 개인정보 처리방침 개정 안내
+                </a>
+              </aside>
+              {children}
+            </div>
           </div>
           <Footer />
         </div>
