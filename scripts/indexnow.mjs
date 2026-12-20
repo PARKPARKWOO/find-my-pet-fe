@@ -11,9 +11,9 @@
  * - 기본 동작은 "변경분만". 전량(10,000+) 제출은 --all 로 명시할 때만.
  * - 색인 대상만 보낸다. 백엔드가 종료로 판정한 공고는 상세 페이지가 noindex 이므로 제외.
  *   sitemap 이 아니라 API 를 소스로 쓰고 서버의 noticeClosed 값을 직접 확인한다.
- * - 실패해도 배포를 깨뜨리지 않는다. 항상 exit 0.
+ * - 실제 제출은 VERCEL_ENV=production에서만 허용한다. 조회·제출·저장 실패는 작업 실패로 기록한다.
  *
- * 사용
+ * 사용 (로컬은 기본 모의 실행)
  *   node scripts/indexnow.mjs --dry-run            # 제출 없이 대상만 출력
  *   node scripts/indexnow.mjs                      # 최근 1일 신규 공고
  *   node scripts/indexnow.mjs --since=3            # 최근 3일
@@ -141,6 +141,18 @@ function parseArgs(argv) {
   return opts;
 }
 
+function isProductionRun() {
+  if (process.env.VERCEL_ENV !== "production") return false;
+  if (process.env.GITHUB_ACTIONS !== "true") return true;
+  if (process.env.GITHUB_EVENT_NAME === "deployment_status") {
+    return process.env.FMP_MAIN_DEPLOYMENT_VERIFIED === "true";
+  }
+  return (
+    process.env.GITHUB_REF === "refs/heads/main" &&
+    ["schedule", "workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME)
+  );
+}
+
 function log(...args) {
   console.log("[indexnow]", ...args);
 }
@@ -168,7 +180,7 @@ function freshnessYmd(item) {
 async function getJson(url, { retries = 2 } = {}) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const res = await fetch(url, { headers: { accept: "application/json" } });
+      const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
       if (!res.ok) {
         if (res.status >= 500 && attempt < retries) {
           await sleep(500 * (attempt + 1));
@@ -179,7 +191,7 @@ async function getJson(url, { retries = 2 } = {}) {
       return await res.json();
     } catch (err) {
       if (attempt >= retries) {
-        log(`요청 실패(무시): ${url} — ${err?.message ?? err}`);
+        log("공개 API 요청 재시도 소진");
         return null;
       }
       await sleep(500 * (attempt + 1));
@@ -212,7 +224,9 @@ async function collectAbandonedUrls({ all, since, slack }) {
       `${API_BASE}/abandoned-animals?pageNo=${pageNo}&numOfRows=${LIST_PAGE_SIZE}&noticeStatus=OPEN`,
     );
     const contents = json?.data?.contents;
-    if (!Array.isArray(contents)) break;
+    if (!Array.isArray(contents) || typeof json.data.hasNextPage !== "boolean" || json.success === false) {
+      throw new Error("공고 목록 조회 실패");
+    }
     scanned += contents.length;
 
     for (const item of contents) {
@@ -302,6 +316,7 @@ function collectCoreUrls() {
   const urls = [
     `${SITE}/`,
     `${SITE}/guide`,
+    `${SITE}/flyer`,
     `${SITE}/faq`,
     `${SITE}/posts`,
     `${SITE}/register`,
@@ -378,15 +393,12 @@ function normalize(urls) {
 function loadState(file) {
   if (!file) return null;
   const abs = path.resolve(ROOT, file);
-  try {
-    const parsed = JSON.parse(fs.readFileSync(abs, "utf-8"));
-    if (parsed && typeof parsed.submitted === "object" && parsed.submitted !== null) {
-      return { file: abs, submitted: parsed.submitted };
-    }
-  } catch {
-    // 상태 파일이 없거나 깨졌으면 빈 상태로 시작 — 제출 자체는 계속한다.
+  if (!fs.existsSync(abs)) return { file: abs, submitted: {} };
+  const parsed = JSON.parse(fs.readFileSync(abs, "utf-8"));
+  if (!parsed?.submitted || typeof parsed.submitted !== "object" || Array.isArray(parsed.submitted)) {
+    throw new Error("제출 상태 파일 형식 오류");
   }
-  return { file: abs, submitted: {} };
+  return { file: abs, submitted: parsed.submitted };
 }
 
 function saveState(state, urls) {
@@ -401,17 +413,14 @@ function saveState(state, urls) {
   const iso = new Date(now).toISOString();
   for (const url of urls) next[url] = iso;
 
-  try {
-    fs.mkdirSync(path.dirname(state.file), { recursive: true });
-    fs.writeFileSync(
-      state.file,
-      `${JSON.stringify({ version: 1, updatedAt: iso, submitted: next }, null, 2)}\n`,
-      "utf-8",
-    );
-    log(`상태 저장: ${state.file} (${Object.keys(next).length}건 기록)`);
-  } catch (err) {
-    log(`상태 저장 실패(무시): ${err?.message ?? err}`);
+  fs.mkdirSync(path.dirname(state.file), { recursive: true });
+  const temp = state.file + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify({ version: 1, updatedAt: iso, submitted: next }) + "\n", { mode: 0o600 });
+  fs.renameSync(temp, state.file);
+  if (process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_OUTPUT) {
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, "saved=true\n");
   }
+  log(`상태 저장 완료 (${Object.keys(next).length}건 기록)`);
 }
 
 // ---------------------------------------------------------------- submit
@@ -438,6 +447,8 @@ async function submitBatch(urls, { key, endpoint }, index, total) {
     try {
       const res = await fetch(endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(30000),
+        redirect: "error",
         headers: { "content-type": "application/json; charset=utf-8" },
         body: JSON.stringify(body),
       });
@@ -454,17 +465,14 @@ async function submitBatch(urls, { key, endpoint }, index, total) {
           continue;
         }
       }
-      const text = await res.text().catch(() => "");
-      log(
-        `배치 ${index}/${total} 제출 실패 — HTTP ${res.status} ${text.slice(0, 200)} (재시도 안 함)`,
-      );
+      log(`배치 ${index}/${total} 제출 실패 — HTTP ${res.status}`);
       return false;
     } catch (err) {
       if (attempt < 2) {
         await sleep(2000 * (attempt + 1));
         continue;
       }
-      log(`배치 ${index}/${total} 네트워크 오류(무시): ${err?.message ?? err}`);
+      log(`배치 ${index}/${total} 네트워크 재시도 소진`);
       return false;
     }
   }
@@ -475,15 +483,15 @@ async function submitBatch(urls, { key, endpoint }, index, total) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (!isProductionRun()) opts.dryRun = true;
 
   if (!/^[0-9a-fA-F]{8,128}$/.test(opts.key)) {
-    log(`키 형식이 올바르지 않음(8~128자 16진수): ${opts.key} — 중단`);
-    return;
+    throw new Error("소유 확인 키 형식 오류");
   }
 
   const keyFile = path.join(ROOT, "public", `${opts.key}.txt`);
-  if (!fs.existsSync(keyFile)) {
-    log(`경고: 키 파일이 없습니다 — ${keyFile}. 배포본에 없으면 검증에 실패한다.`);
+  if (!opts.dryRun && fs.readFileSync(keyFile, "utf-8").trim() !== opts.key) {
+    throw new Error("소유 확인 파일 불일치");
   }
 
   const collected = [];
@@ -530,15 +538,13 @@ async function main() {
 
   const batches = chunk(urls, MAX_URLS_PER_REQUEST);
   log(
-    `대상 ${urls.length}건 / 배치 ${batches.length}개 / key=${opts.key} / mode=${
+    `대상 ${urls.length}건 / 배치 ${batches.length}개 / mode=${
       opts.all ? "all" : `since ${opts.since}d`
     }`,
   );
 
   if (opts.dryRun) {
-    log("--dry-run — 실제 제출은 하지 않습니다. 샘플:");
-    for (const u of urls.slice(0, 10)) console.log(`  ${u}`);
-    if (urls.length > 10) console.log(`  ... 외 ${urls.length - 10}건`);
+    log("--dry-run — 실제 제출 생략");
     return;
   }
 
@@ -551,13 +557,11 @@ async function main() {
 
   log(`완료 — ${submitted.length}/${urls.length}건 수락됨`);
   if (submitted.length > 0) saveState(state, submitted);
+  if (submitted.length !== urls.length) process.exitCode = 1;
 }
 
 // 어떤 실패도 배포를 깨뜨리지 않는다.
-main()
-  .catch((err) => {
-    log(`예상치 못한 오류(무시): ${err?.stack ?? err}`);
-  })
-  .finally(() => {
-    process.exitCode = 0;
-  });
+main().catch(() => {
+  log("목록 조회, 소유 확인 또는 제출 기록 처리 실패");
+  process.exitCode = 1;
+});

@@ -1,61 +1,52 @@
-name: Deploy to Vercel
+name: Notify IndexNow after Vercel production
 
+# Vercel's Git integration owns deployments. A push alone is not a successful deployment.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
+  deployment_status:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: vercel-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+  group: indexnow-production-${{ github.event.deployment.sha }}
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  notify:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment == 'Production' &&
+      github.event.deployment_status.environment == 'Production' &&
+      github.event.deployment.creator.login == 'vercel[bot]' &&
+      github.event.deployment_status.creator.login == 'vercel[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: 20
+          ref: main
+          persist-credentials: false
 
-      - name: Install Vercel CLI
-        run: npm install --global vercel@latest
-
-      - name: Set deploy flags
-        id: flags
+      # Vercel can issue deployment_status with a detached SHA and no branch ref.
+      - name: Verify deployment matches main
+        id: verify
+        env:
+          DEPLOYED_SHA: ${{ github.event.deployment.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            echo "env=production" >> $GITHUB_OUTPUT
-            echo "prod_flag=--prod" >> $GITHUB_OUTPUT
-          else
-            echo "env=preview" >> $GITHUB_OUTPUT
-            echo "prod_flag=" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          if [[ "$DEPLOYED_SHA" == "$(git rev-parse HEAD)" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Pull Vercel environment
-        run: vercel pull --yes --environment=${{ steps.flags.outputs.env }} --token=${{ secrets.VERCEL_TOKEN }}
+      - uses: actions/setup-node@v6
+        if: steps.verify.outputs.current == 'true'
+        with:
+          node-version: 24
+          package-manager-cache: false
 
-      - name: Build project artifacts
-        run: vercel build ${{ steps.flags.outputs.prod_flag }} --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Deploy to Vercel
-        id: deploy
-        run: |
-          URL=$(vercel deploy --prebuilt ${{ steps.flags.outputs.prod_flag }} --token=${{ secrets.VERCEL_TOKEN }})
-          echo "url=$URL" >> $GITHUB_OUTPUT
-          echo "Deployed to: $URL"
-
-      # 배포로 실제 바뀌는 건 정적/핵심 페이지다 — 그것만 IndexNow 로 통보한다.
-      # 신규 유기동물 공고는 배포와 무관하게 늘어나므로 indexnow.yml 주기 실행이 담당한다.
-      # 시크릿 불필요(키는 public/{key}.txt 로 공개 호스팅). 실패해도 배포는 성공 유지.
       - name: Notify IndexNow
-        if: steps.flags.outputs.env == 'production'
-        continue-on-error: true
+        if: steps.verify.outputs.current == 'true'
+        env:
+          VERCEL_ENV: production
+          FMP_MAIN_DEPLOYMENT_VERIFIED: "true"
         run: node scripts/indexnow.mjs --core-only

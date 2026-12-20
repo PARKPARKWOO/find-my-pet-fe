@@ -12,13 +12,14 @@ on:
     inputs:
       since:
         description: "며칠 이내 공고를 대상으로 할지"
+        type: string
         required: false
         default: "2"
       dry_run:
         description: "제출 없이 대상만 출력"
         type: boolean
         required: false
-        default: false
+        default: true
 
 concurrency:
   group: indexnow
@@ -30,25 +31,50 @@ permissions:
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # 직접 실행은 main에서 제출을 명시적으로 선택한 경우에만 허용한다.
+      VERCEL_ENV: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'false')) && 'production' || 'preview' }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: 20
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
 
       # 이전 실행에서 제출한 URL 목록을 이어받아 같은 공고를 반복 제출하지 않는다.
       - name: Restore submission state
-        uses: actions/cache@v4
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v5
         with:
           path: .indexnow-state.json
-          key: indexnow-state-${{ github.run_id }}
+          key: indexnow-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: indexnow-state-
 
-      # 시크릿 불필요 — 키는 public/{key}.txt 로 공개 호스팅되는 소유 증명용이다.
+      # 수동 실행과 예약 실행은 같은 캐시에서 이미 접수된 주소를 제외한다.
       - name: Submit changed URLs
+        id: submit
+        env:
+          SINCE: ${{ inputs.since || '2' }}
+        shell: bash
         run: |
-          node scripts/indexnow.mjs \
-            --since=${{ github.event.inputs.since || 2 }} \
-            --state=.indexnow-state.json \
-            ${{ github.event.inputs.dry_run == 'true' && '--dry-run' || '' }}
+          set -euo pipefail
+          [[ "$SINCE" =~ ^[0-9]{1,4}$ ]] || exit 1
+          args=(--since="$SINCE" --state=.indexnow-state.json)
+          if [[ "$VERCEL_ENV" != "production" ]]; then
+            args+=(--dry-run)
+          fi
+          node scripts/indexnow.mjs "${args[@]}"
+
+      # 부분 접수 시에도 성공한 URL만 캐시에 저장한다. 모의 실행은 읽기만 한다.
+      - name: Save accepted URLs
+        if: >-
+          !cancelled() && env.VERCEL_ENV == 'production' &&
+          steps.submit.outputs.saved == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: .indexnow-state.json
+          key: indexnow-state-${{ github.run_id }}-${{ github.run_attempt }}
