@@ -115,7 +115,7 @@ export default async function AbandonmentDetailPage({ params }: Props) {
   const kind = formatKindLabel(pet.kindCd) ?? "구조동물";
   const displayedNoticeEdt = resolveDisplayedNoticeEdt(pet);
   const endedOn = formatYyyyMmDdKo(displayedNoticeEdt);
-  const noticeStart = happenDtToDate(pet.noticeSdt) ?? happenDtToDate(pet.happenDt);
+  const noticeStart = happenDtToDate(pet.noticeSdt);
   const noticeEnd = happenDtToDate(displayedNoticeEdt);
 
   /**

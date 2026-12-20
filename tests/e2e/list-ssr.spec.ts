@@ -52,7 +52,7 @@ for (const [path, link, endpoint] of [
 test("shelter page and filters do not refetch the default page", async ({ page, request }) => {
   await scenario(request, "paged");
   await page.goto("/abandonment");
-  await page.getByRole("button", { name: "다음 페이지" }).first().click();
+  await page.getByRole("link", { name: "다음 페이지" }).first().click();
   await expect(page.locator('a[href="/abandonment/e2e-abandoned-4"]').first()).toBeVisible();
   await page.getByRole("button", { name: "공고 종료", exact: true }).click();
   await expect(page.locator('main a[href="' + detail + '"]').first()).toBeVisible();

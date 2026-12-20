@@ -14,6 +14,7 @@ const detail = loadTypeScriptModule("src/lib/abandonmentDetail.ts", {
 const { proxy, config } = loadTypeScriptModule("src/proxy.ts", {
   "next/server": { NextResponse },
   "@/lib/abandonmentDetail": detail,
+  "@/lib/lostDetail": { LOST_HEADER: "x-fmp-lost-result" },
 });
 const item = { desertionNo: "sample-1", kindCd: "[개] 믹스견", noticeClosed: false };
 const ok = (data) => Response.json({ success: true, data });
@@ -100,7 +101,7 @@ test("metadata and the page reuse one sanitized public read, ignoring client hin
 
 test("invalid paths, regional hubs and unrelated routes do not trigger a detail request", async (t) => {
   const op = t.mock.method(globalThis, "fetch", async () => ok(item));
-  for (const url of ["/", "/guide", "/abandonment", "/abandonment/region/Seoul", "/lost/sample"]) {
+  for (const url of ["/", "/guide", "/abandonment", "/abandonment/region/Seoul", "/lost"]) {
     assert.equal(unstable_doesMiddlewareMatch({ config, url }), false);
   }
   assert.equal(unstable_doesMiddlewareMatch({ config, url: path }), true);

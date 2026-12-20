@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AbandonmentCard from "../AbandonmentCard";
 import { PetListSkeleton } from "../skeleton/PetListSkeleton";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import AbandonmentPagination from "../AbandonmentPagination";
 import apiClient from "@/lib/api";
 import useIsLoginStore from "@/store/loginStore";
@@ -21,7 +21,7 @@ import {
   parseNoticeStatus,
   type NoticeStatusFilter,
 } from "@/lib/abandonment";
-import { clampPageToTotal, isCanonicalPageQuery } from "@/lib/pagination";
+import { clampPageToTotal, isCanonicalPageQuery, parseShelterPage } from "@/lib/pagination";
 import {
   decideHomeSeedRequest,
   validateHomeListSeed,
@@ -30,7 +30,7 @@ import {
 import {
   getAbandonmentRequestKey,
   parseAbandonmentPage,
-  HOME_ABANDONMENT_REQUEST_KEY,
+  openNoticeRequestKey,
   type AbandonedAnimalSummary,
   type HomeListSeed,
 } from "@/lib/homeFeed";
@@ -57,15 +57,12 @@ const NOTICE_STATUSES: NoticeStatusFilter[] = ["OPEN", "CLOSED", "ALL"];
 export interface AbandonmentListProps {
   initialPage?: HomeListSeed<AbandonedAnimalSummary>;
   initialError?: boolean;
+  linkedPages?: boolean;
 }
 
-function parsePage(raw: string | null): number {
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
-}
-
-export default function AbandonmentList({ initialPage, initialError = false }: AbandonmentListProps) {
+export default function AbandonmentList({ initialPage, initialError = false, linkedPages = false }: AbandonmentListProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
 
   /**
@@ -80,7 +77,7 @@ export default function AbandonmentList({ initialPage, initialError = false }: A
   const uprCd = searchParams.get(QUERY_KEY.sido) ?? ""; // 시도 코드
   const orgCd = searchParams.get(QUERY_KEY.sigungu) ?? ""; // 시군구 코드
   const rawPage = searchParams.get(QUERY_KEY.page);
-  const currentPage = parsePage(rawPage);
+  const currentPage = parseShelterPage(rawPage) ?? 1;
   const currentRequestKey = getAbandonmentRequestKey({
     noticeStatus,
     animalType: filter,
@@ -92,13 +89,13 @@ export default function AbandonmentList({ initialPage, initialError = false }: A
   const [initialSeed] = useState(() =>
     validateHomeListSeed(initialPage, {
       isCanonicalRequest: isCanonicalPageQuery(rawPage, currentPage),
-      expectedRequestKey: HOME_ABANDONMENT_REQUEST_KEY,
+      expectedRequestKey: openNoticeRequestKey(currentPage),
       currentRequestKey,
     }),
   );
   const seedGateRef = useRef<HomeSeedGateState>({
-    seededRequestKey: initialError ? HOME_ABANDONMENT_REQUEST_KEY : initialSeed?.requestKey ?? null,
-    previousRequestKey: HOME_ABANDONMENT_REQUEST_KEY,
+    seededRequestKey: initialError ? currentRequestKey : initialSeed?.requestKey ?? null,
+    previousRequestKey: currentRequestKey,
   });
 
   const [abandonmentPetList, setAbandonmentPetList] = useState(
@@ -132,9 +129,11 @@ export default function AbandonmentList({ initialPage, initialError = false }: A
         else next.set(queryKey, value);
       }
       const qs = next.toString();
-      window.history.pushState(null, "", qs ? `${pathname}?${qs}` : pathname);
+      const destination = qs ? `${pathname}?${qs}` : pathname;
+      if (pathname === "/abandonment") router.push(destination, { scroll: false });
+      else window.history.pushState(null, "", destination);
     },
-    [pathname, searchParams],
+    [pathname, router, searchParams],
   );
 
   /** 필터를 건드리면 항상 1페이지로. 3페이지를 보던 중 필터를 바꿔 빈 화면이 뜨는 걸 막는다. */
@@ -454,8 +453,9 @@ export default function AbandonmentList({ initialPage, initialError = false }: A
         </p>
       )}
 
-      {!isLoading && !loadError && abandonmentPetList.length > 0 && (
+      {!isLoading && !loadError && totalCount > 0 && (
         <AbandonmentPagination
+          linkedPages={linkedPages}
           currentPage={currentPage}
           totalCount={totalCount}
           pageSize={PAGE_SIZE}

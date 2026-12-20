@@ -17,7 +17,7 @@ import ShareButtons from "@/app/_components/share/ShareButtons";
 import type { AnimalType } from "@/types/breed";
 import { formatDateToKorean, parseGratuityValue } from "@/lib/utils";
 
-import DetailSkeleton from "@/app/_components/skeleton/DetailSkeleton";
+import type { LostSummary } from "@/lib/lostDetail";
 import {
   Carousel,
   CarouselContent,
@@ -51,7 +51,7 @@ interface ILost{
   breedId?: string | null;
 }
 
-export default function LostDetail({ params }: { params: { id: string } }) {
+export default function LostDetail({ params, summary }: { params: { id: string }; summary: LostSummary }) {
   const router = useRouter()
   const {toast} = useToast()
   const [post, setPost] = useState<ILost>()
@@ -89,9 +89,20 @@ export default function LostDetail({ params }: { params: { id: string } }) {
       <Button className="mt-4" onClick={() => window.location.reload()}>다시 시도</Button>
     </div>
   )
-  if(!post) return <DetailSkeleton/>
+  // Only the anonymous summary is rendered before the viewer-specific request.
+  if (!post) return (
+    <article className="mx-auto max-w-2xl space-y-4 py-6 [overflow-wrap:anywhere]">
+      <p className="text-sm text-content-secondary">
+        {{ FOUND: "가족을 만났어요", SEEN: "목격 소식", SEARCHING: "실종 소식" }[summary.missingAnimalStatus]}
+      </p>
+      <h1 className="text-2xl font-bold text-content-primary">{summary.title}</h1>
+      {summary.description && <p className="leading-relaxed">{summary.description}</p>}
+      <Link href="/lost" className="inline-block text-forest underline">실종 소식 목록</Link>
+    </article>
+  )
   return (
     <div className="w-full h-full mb-[100px]">
+      <h1 className="mb-4 text-2xl font-bold text-content-primary [overflow-wrap:anywhere]">{post.title}</h1>
       <div className="w-full flex justify-between mb-4">
         <Link href="/">
           <Button size="icon">
@@ -207,7 +218,7 @@ export default function LostDetail({ params }: { params: { id: string } }) {
 
         <div className="w-full flex flex-col rounded-xl border border-border bg-surface-raised p-4">
           <div className="flex items-center justify-between mb-3">
-            <h1 className="text-lg font-bold tracking-tight text-content-primary">탐색 범위</h1>
+            <h2 className="text-lg font-bold tracking-tight text-content-primary">탐색 범위</h2>
             <span className="text-xs text-content-muted">{post.place}</span>
           </div>
           {post.coordinate ? (

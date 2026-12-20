@@ -10,6 +10,7 @@ const TRACKED_ROUTES = [
   "/api/v1/abandoned-animals",
   "/api/v1/abandoned-animals/sido",
   "/api/v1/abandoned-animals/e2e-abandoned-1",
+  "/api/v1/post/e2e-lost-searching-dog",
   "/api/v1/user/me",
 ];
 
@@ -293,6 +294,9 @@ const server = http.createServer(async (request, response) => {
 
   if (request.method === "GET" && pathname === "/api/v1/posts") {
     recordRequest(pathname, url);
+    if (url.searchParams.get("pageSize") === "100" && !homeSourceFails(pathname)) {
+      return sendJson(response, 200, pageEnvelope([]));
+    }
     if (!hasExactQuery(url, { pageSize: "5", pageOffset: "0", orderBy: "CREATED_AT_DESC" })) {
       sendJson(response, 400, { success: false, error: "invalid-posts-query" });
       return;
@@ -304,6 +308,20 @@ const server = http.createServer(async (request, response) => {
     const contents = scenario === "short" ? [lostPosts[0]] : lostPosts;
     sendJson(response, 200, pageEnvelope(contents));
     return;
+  }
+
+  if (request.method === "GET" && pathname === "/api/v1/post/e2e-lost-searching-dog") {
+    recordRequest(pathname, url);
+    if (scenario === "missing") return sendJson(response, 404, { success: false });
+    if (scenario === "missing-legacy") return sendJson(response, 400, { code: "NOT_FOUND_POST" });
+    if (scenario === "rate") return sendJson(response, 429, { success: false });
+    if (scenario === "timeout") await new Promise(resolve => setTimeout(resolve, 5500));
+    if (scenario === "invalid") return sendJson(response, 200, { success: true, data: {} });
+    if (scenario === "unavailable") return sendJson(response, 503, { success: false });
+    return sendJson(response, 200, {
+      success: true,
+      data: { ...lostPosts[0], imageUrls: [], phoneNum: "E2E-PRIVATE-PHONE", openChatUrl: null, isMine: false },
+    });
   }
 
   if (request.method === "GET" && pathname === "/api/v1/abandoned-animals/e2e-abandoned-1") {
@@ -331,6 +349,14 @@ const server = http.createServer(async (request, response) => {
         success: true,
         data: { contents: rows, totalCount: closed ? 1 : 21, hasNextPage: !second && !closed },
       });
+    }
+    if (url.searchParams.get("numOfRows") === "200") {
+      // An upstream application error can arrive with HTTP 200 and must not poison a retry.
+      if (scenario === "all-fail") return sendJson(response, 200, { success: false });
+      // Keep sitemap fixtures within its rolling 90-day window without changing UI snapshots.
+      const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+      const recent = abandonmentPosts.map(item => ({ ...item, happenDt: today }));
+      return sendJson(response, 200, pageEnvelope(recent));
     }
     if (!hasExactQuery(url, { pageNo: "1", numOfRows: "20", noticeStatus: "OPEN" })) {
       sendJson(response, 400, { success: false, error: "invalid-abandonment-query" });

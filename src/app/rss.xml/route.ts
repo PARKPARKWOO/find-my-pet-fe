@@ -10,7 +10,6 @@ interface PostSummary {
   title: string;
   description: string;
   place: string;
-  time: string;
   thumbnail?: string | null;
 }
 
@@ -53,14 +52,13 @@ export async function GET() {
   const items = posts
     .map((p) => {
       const link = `${SITE}/lost/${encodeURIComponent(p.id)}`;
-      const pubDate = p.time ? new Date(p.time).toUTCString() : buildDate;
+      // The public feed does not provide publication timestamps.
       const desc = (p.description ?? "").trim().slice(0, 300);
       return `
     <item>
       <title>${escapeXml(p.title ?? "")}</title>
       <link>${link}</link>
       <guid isPermaLink="true">${link}</guid>
-      <pubDate>${pubDate}</pubDate>
       <description>${escapeXml(`${p.place ?? ""} - ${desc}`)}</description>
     </item>`;
     })

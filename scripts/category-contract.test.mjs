@@ -165,7 +165,7 @@ test("홈 서버 시드는 정규 요청에서 한 번만 쓰고 목록의 기�
   assert.match(lost, /export interface LostListProps\s*\{\s*initialPage\?: HomeListSeed<LostPetSummary>/);
   assert.match(abandoned, /export interface AbandonmentListProps\s*\{\s*initialPage\?: HomeListSeed<AbandonedAnimalSummary>/);
   assert.match(lost, /HOME_LOST_REQUEST_KEY/);
-  assert.match(abandoned, /HOME_ABANDONMENT_REQUEST_KEY/);
+  assert.match(abandoned, /openNoticeRequestKey\(currentPage\)/);
   assert.match(lost, /getLostRequestKey\(\{ currentPage, pageSize: ITEM_PER_PAGE, nearby \}\)/);
   assert.match(
     abandoned,
@@ -184,7 +184,7 @@ test("홈 서버 시드는 정규 요청에서 한 번만 쓰고 목록의 기�
 
   assert.match(
     abandoned,
-    /validateHomeListSeed\(initialPage, \{\s*isCanonicalRequest: isCanonicalPageQuery\(rawPage, currentPage\),\s*expectedRequestKey: HOME_ABANDONMENT_REQUEST_KEY,\s*currentRequestKey,\s*\}\)/,
+    /validateHomeListSeed\(initialPage, \{\s*isCanonicalRequest: isCanonicalPageQuery\(rawPage, currentPage\),\s*expectedRequestKey: openNoticeRequestKey\(currentPage\),\s*currentRequestKey,\s*\}\)/,
   );
 
   const mainEffect = extractAbandonmentMainEffect(abandoned);
@@ -285,12 +285,15 @@ test("목록 갱신은 범위를 벗어난 페이지와 이전 지역 응답을 
   );
 });
 
-test("페이지 이동 컨트롤은 키보드로 조작 가능한 실제 버튼이다", () => {
+test("필터와 홈은 키보드 버튼으로 이동하고 진행 공고는 페이지별 링크로 이동한다", () => {
   const paginationUi = fs.readFileSync(paginationUiPath, "utf8");
 
   assert.match(paginationUi, /React\.ComponentProps<"button">/);
   assert.match(paginationUi, /<button\s+type="button"/);
-  assert.doesNotMatch(paginationUi, /<a\s/);
+  const shelter = fs.readFileSync(path.resolve(scriptsDirectory, "../src/app/_components/AbandonmentPagination.tsx"), "utf8");
+  assert.match(shelter, /<Link href=\{shelterPagePath\(currentPage \+ 1\)\}/);
+  assert.match(shelter, /<Link href=\{shelterPagePath\(currentPage - 1\)\}/);
+  assert.match(shelter, /aria-current=\{number === currentPage \? "page" : undefined\}/);
   assert.match(paginationUi, /aria-label="이전 페이지"/);
   assert.match(paginationUi, /aria-label="다음 페이지"/);
 });
@@ -302,8 +305,8 @@ test("카테고리 목록 인덱스는 독립 라우트 소스를 제공한다",
   assert.match(lostIndex, /export default async function LostIndexPage\(\)/);
   assert.match(abandonmentIndex, /export default async function AbandonmentIndexPage\(/);
   assert.match(lostIndex, /toLostSeed\(await getLostFirstPage\(\)\)/);
-  assert.match(abandonmentIndex, /toAbandonmentSeed\(await getAbandonmentFirstPage\(\)\)/);
-  assert.match(abandonmentIndex, /initialError=\{defaultQuery && !initialPage\}/);
+  assert.match(abandonmentIndex, /toAbandonmentSeed\(await getOpenNoticePage\(number\), number\)/);
+  assert.match(abandonmentIndex, /initialError=\{open && !initialPage\}/);
   assert.match(lostIndex, /const PAGE_URL = `\$\{SITE_DOMAIN\}\/lost`/);
   assert.match(abandonmentIndex, /const PAGE_URL = `\$\{SITE_DOMAIN\}\/abandonment`/);
 });

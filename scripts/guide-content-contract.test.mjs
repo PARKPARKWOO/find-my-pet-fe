@@ -93,7 +93,8 @@ test("registration and discovery metadata only describe the live service", () =>
 
 test("sitemap projects verified notices, public posts and guide modification dates only", async (t) => {
   const guides = parser().getAllGuides();
-  const { default: sitemap } = load("app/sitemap", {
+  const { default: sitemap } = load("lib/publicSitemap", {
+    "next/cache": { unstable_cache: (read) => read },
     "@/app/constant/api": { BASE_URL: "https://fixture.invalid" },
     "@/lib/parseGuide": { getAllGuides: () => guides },
     "@/lib/regionLinks": load("lib/regionLinks"),

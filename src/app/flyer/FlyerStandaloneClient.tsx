@@ -11,6 +11,10 @@ import {
 import Image from "next/image";
 import { ImagePlus, X } from "lucide-react";
 import { Button } from "@/app/_components/ui/button";
+import {
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter,
+  DialogHeader, DialogTitle, DialogTrigger,
+} from "@/app/_components/ui/dialog";
 import { Input } from "@/app/_components/ui/input";
 import { Label } from "@/app/_components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -47,6 +51,10 @@ interface FlyerDraft {
   description: string;
 }
 
+const emptyDraft: FlyerDraft = {
+  title: "", place: "", time: "", phoneNum: "", gratuity: "", description: "",
+};
+
 /**
  * 게시글 없이 전단지만 만드는 화면.
  *
@@ -67,12 +75,8 @@ interface FlyerDraft {
  * 인쇄가 목적이고, 업로드를 넣는 순간 로그인과 용량 제한이 다시 따라붙는다.
  */
 export default function FlyerStandaloneClient() {
-  const [title, setTitle] = useState("");
-  const [place, setPlace] = useState("");
-  const [time, setTime] = useState("");
-  const [phoneNum, setPhoneNum] = useState("");
-  const [gratuity, setGratuity] = useState("");
-  const [description, setDescription] = useState("");
+  const [draft, setDraft] = useState<FlyerDraft>(emptyDraft);
+  const { title, place, time, phoneNum, gratuity, description } = draft;
   const [thumbnail, setThumbnail] = useState<string | undefined>(undefined);
   const [photoError, setPhotoError] = useState<string | null>(null);
 
@@ -91,34 +95,77 @@ export default function FlyerStandaloneClient() {
   // 마운트 시 초안 복원, 이후 변경될 때마다 저장. thumbnail 은 절대 다루지 않는다 — 그래서
   // 복원 시에도 항상 빈 드롭존으로 시작하고, 깨진 이미지가 나타날 여지 자체가 없다.
   const [draftRestored, setDraftRestored] = useState(false);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
+  const [cleared, setCleared] = useState(false);
+  const [formVersion, setFormVersion] = useState(0);
+
+  function resetFields() {
+    setDraft(emptyDraft);
+    // Drop any selected file, the object URL and the input's own FileList.
+    if (thumbnailRef.current) URL.revokeObjectURL(thumbnailRef.current);
+    thumbnailRef.current = undefined;
+    setThumbnail(undefined);
+    setPhotoError(null);
+    setFormVersion(n => n + 1);
+    setCleared(true);
+  }
+
+  function clearDraft() {
+    try {
+      localStorage.removeItem(FLYER_DRAFT_STORAGE_KEY);
+      setStorageUnavailable(false);
+    } catch {
+      setStorageUnavailable(true);
+    }
+    resetFields();
+  }
+
+  useEffect(() => {
+    // A stale second tab must not save the deleted contact again on the next edit.
+    function onStorage(event: StorageEvent) {
+      if (event.newValue === null && (event.key === FLYER_DRAFT_STORAGE_KEY || event.key === null)) {
+        resetFields();
+      }
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem(FLYER_DRAFT_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<FlyerDraft>;
-        if (typeof parsed.title === "string") setTitle(parsed.title);
-        if (typeof parsed.place === "string") setPlace(parsed.place);
-        if (typeof parsed.time === "string") setTime(parsed.time);
-        if (typeof parsed.phoneNum === "string") setPhoneNum(parsed.phoneNum);
-        if (typeof parsed.gratuity === "string") setGratuity(parsed.gratuity);
-        if (typeof parsed.description === "string") setDescription(parsed.description);
+        const values = { ...emptyDraft };
+        for (const key of Object.keys(values) as (keyof FlyerDraft)[]) {
+          if (typeof parsed?.[key] === "string") values[key] = parsed[key];
+        }
+        setDraft(values);
       }
     } catch {
-      // 손상된 값은 무시하고 빈 폼으로 시작한다.
+      setStorageUnavailable(true);
     } finally {
       setDraftRestored(true);
     }
   }, []);
 
-  useEffect(() => {
-    if (!draftRestored) return;
-    const draft: FlyerDraft = { title, place, time, phoneNum, gratuity, description };
+  // Persist only user edits. Opening a page or receiving a deletion must never
+  // write the old draft back, even if another tab has just removed it.
+  function changeField(field: keyof FlyerDraft, value: string) {
+    const next = { ...draft, [field]: value };
+    setDraft(next);
+    setCleared(false);
     try {
-      localStorage.setItem(FLYER_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      if (Object.values(next).some(Boolean)) {
+        localStorage.setItem(FLYER_DRAFT_STORAGE_KEY, JSON.stringify(next));
+      } else {
+        localStorage.removeItem(FLYER_DRAFT_STORAGE_KEY);
+      }
+      setStorageUnavailable(false);
     } catch {
-      // 저장 공간이 없거나 프라이빗 모드면 조용히 무시 — 화면의 입력 자체는 그대로 유지된다.
+      setStorageUnavailable(true);
     }
-  }, [draftRestored, title, place, time, phoneNum, gratuity, description]);
+  }
 
   const missingTitle = title.trim().length === 0;
   const missingPhone = phoneNum.trim().length === 0;
@@ -132,6 +179,7 @@ export default function FlyerStandaloneClient() {
       setPhotoError("이미지 파일만 올릴 수 있어요.");
       return;
     }
+    setCleared(false);
     setPhotoError(null);
     if (thumbnail) URL.revokeObjectURL(thumbnail);
     setThumbnail(URL.createObjectURL(file));
@@ -168,18 +216,48 @@ export default function FlyerStandaloneClient() {
     <div className="mx-auto w-full max-w-6xl px-4 py-8">
       <h1 className="text-2xl font-bold tracking-tight text-content-primary">전단지 만들기</h1>
       <p className="mt-2 text-sm leading-relaxed text-content-secondary">
-        게시글을 올리지 않아도 바로 만들 수 있어요. 입력한 내용은 저장되지 않고 인쇄에만 쓰여요.
-        오른쪽 미리보기가 실제 인쇄될 모습 그대로예요.
+        가입 없이 실종동물 전단지를 만들어 인쇄하거나 PDF로 저장할 수 있어요.
+        제목과 연락처를 입력해 주세요. 사진은 선택 사항이에요.
       </p>
+      <section aria-label="전단지 초안 관리" className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-muted px-4 py-3 text-sm">
+        <div className="min-w-0 flex-1 basis-64 leading-relaxed">
+          <p>사진을 제외한 제목, 연락처, 장소, 시각, 사례금, 설명은 이 브라우저에 저장되며 자동으로 만료되지 않아요.</p>
+          <p>공용 기기에서는 인쇄를 마친 뒤 초안을 지워 주세요.</p>
+          <p role="status" className="font-medium">
+            {storageUnavailable
+              ? "브라우저 저장소를 사용할 수 없어 초안 저장이나 삭제를 확인할 수 없어요. 공용 기기에서는 사이트 데이터를 확인해 주세요."
+              : cleared ? "입력 내용과 이 브라우저의 초안을 지웠어요." : ""}
+          </p>
+        </div>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button type="button" variant="outline" className="min-h-11" disabled={!draftRestored}>초안 지우기</Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>전단지 초안을 지울까요?</DialogTitle>
+              <DialogDescription>
+                이 브라우저에 저장한 초안과 열려 있는 제작기의 입력 내용, 선택한 사진을 지워요.
+                인쇄물과 저장한 PDF는 그대로 남아요.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <DialogClose asChild><Button type="button" variant="outline">취소</Button></DialogClose>
+              <DialogClose asChild><Button type="button" onClick={clearDraft}>삭제 확인</Button></DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </section>
 
       <div className="mt-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
         {/* 폼 — 꼭 필요한 것 / 있으면 좋은 것 두 블록으로 나눠 무엇부터 채워야 하는지 분명하게 */}
         <div className="space-y-6">
           <FormSection
-            title="꼭 필요한 것"
-            description="사진, 제목, 연락처 — 이 세 가지만 있으면 전단지를 만들 수 있어요."
+            title="제목과 연락처"
+            description="사진을 추가하면 동물의 특징을 알아보기 쉬워요."
           >
             <PhotoDropzone
+              key={formVersion}
               photoUrl={thumbnail}
               error={photoError}
               onSelect={onPickPhoto}
@@ -194,7 +272,7 @@ export default function FlyerStandaloneClient() {
                 id="flyer-title"
                 className="mt-1.5 h-11"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => changeField("title", e.target.value)}
                 placeholder="예) 갈색 푸들 몽이를 찾습니다"
               />
             </div>
@@ -207,7 +285,7 @@ export default function FlyerStandaloneClient() {
                 id="flyer-phone"
                 className="mt-1.5 h-11"
                 value={phoneNum}
-                onChange={(e) => setPhoneNum(e.target.value)}
+                onChange={(e) => changeField("phoneNum", e.target.value)}
                 placeholder="010-0000-0000"
                 inputMode="tel"
               />
@@ -226,7 +304,7 @@ export default function FlyerStandaloneClient() {
                   id="flyer-place"
                   className="mt-1.5 h-11"
                   value={place}
-                  onChange={(e) => setPlace(e.target.value)}
+                  onChange={(e) => changeField("place", e.target.value)}
                   placeholder="서울 강남구 역삼동"
                 />
               </div>
@@ -236,7 +314,7 @@ export default function FlyerStandaloneClient() {
                   id="flyer-time"
                   className="mt-1.5 h-11"
                   value={time}
-                  onChange={(e) => setTime(e.target.value)}
+                  onChange={(e) => changeField("time", e.target.value)}
                   placeholder="2026년 7월 26일 오후 3시쯤"
                 />
               </div>
@@ -248,7 +326,7 @@ export default function FlyerStandaloneClient() {
                 id="flyer-gratuity"
                 className="mt-1.5 h-11"
                 value={gratuity}
-                onChange={(e) => setGratuity(e.target.value.replace(/[^0-9]/g, ""))}
+                onChange={(e) => changeField("gratuity", e.target.value.replace(/[^0-9]/g, ""))}
                 placeholder="없으면 비워 두세요 · 예) 50 = 50만원"
                 inputMode="numeric"
               />
@@ -260,7 +338,7 @@ export default function FlyerStandaloneClient() {
                 id="flyer-desc"
                 className="mt-1.5"
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => changeField("description", e.target.value)}
                 placeholder="겁이 많아 부르면 숨어요. 목에 파란 목줄을 하고 있어요."
                 rows={4}
               />

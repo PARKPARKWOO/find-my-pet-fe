@@ -97,7 +97,7 @@ test("explicit null effective end suppresses raw display while a missing key kee
 
 test("notice collectors continue past an empty page only when hasNextPage is true", () => {
   const indexNowSource = read("scripts/indexnow.mjs");
-  const sitemapSource = read("src/app/sitemap.ts");
+  const sitemapSource = read("src/lib/publicSitemap.ts");
   const indexNowCollector = indexNowSource.match(
     /async function collectAbandonedUrls[\s\S]*?(?=\/\*\* 지역별 공고 페이지)/,
   )?.[0];

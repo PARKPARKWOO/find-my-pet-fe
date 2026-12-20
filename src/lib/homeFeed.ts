@@ -125,11 +125,18 @@ export function toLostSeed(
     : undefined;
 }
 
+export function openNoticeRequestKey(page: number): string {
+  return getAbandonmentRequestKey({
+    noticeStatus: "OPEN", animalType: "ALL", uprCd: "", orgCd: "", currentPage: page, pageSize: 20,
+  });
+}
+
 export function toAbandonmentSeed(
   source: FeedSource<AbandonedAnimalSummary>,
+  page = 1,
 ): HomeListSeed<AbandonedAnimalSummary> | undefined {
   return source.status === "success"
-    ? { requestKey: HOME_ABANDONMENT_REQUEST_KEY, data: source.data }
+    ? { requestKey: openNoticeRequestKey(page), data: source.data }
     : undefined;
 }
 

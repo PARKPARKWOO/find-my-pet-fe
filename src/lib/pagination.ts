@@ -13,3 +13,15 @@ export function isCanonicalPageQuery(raw: string | null, parsedPage: number): bo
 
   return parsedPage > 1 && raw === String(parsedPage);
 }
+
+/** The API uses a 32-bit offset and a page size of 20. */
+export function parseShelterPage(raw: string | null): number | null {
+  if (raw === null) return 1;
+  if (!/^\d+$/.test(raw)) return null;
+  const page = Number(raw);
+  return Number.isSafeInteger(page) && page > 0 && (page - 1) * 20 <= 2_147_483_647 ? page : null;
+}
+
+export function shelterPagePath(page: number): string {
+  return page === 1 ? "/abandonment" : `/abandonment?page=${page}`;
+}

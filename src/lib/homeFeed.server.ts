@@ -24,9 +24,9 @@ async function readPublicPage(path: string) {
   return response.json();
 }
 
-async function readOpenNotices() {
+async function readOpenNotices(pageNo = 1) {
   const page = parseAbandonmentPage(
-    await readPublicPage("/abandoned-animals?pageNo=1&numOfRows=20&noticeStatus=OPEN"),
+    await readPublicPage(`/abandoned-animals?pageNo=${pageNo}&numOfRows=20&noticeStatus=OPEN`),
   );
   if (page.contents.some(item => item.noticeClosed)) throw new Error("Unexpected closed notice");
   return page;
@@ -50,6 +50,11 @@ export function getLostFirstPage(): Promise<FeedSource<LostPetSummary>> {
 
 export function getAbandonmentFirstPage(): Promise<FeedSource<AbandonedAnimalSummary>> {
   return isolate(process.env.FMP_E2E === "1" ? readOpenNotices : cachedNotices);
+}
+
+// Only page one is shared with the home cache. Do not persist arbitrary page keys.
+export function getOpenNoticePage(page: number): Promise<FeedSource<AbandonedAnimalSummary>> {
+  return page === 1 ? getAbandonmentFirstPage() : isolate(() => readOpenNotices(page));
 }
 
 export async function getHomeFeedSnapshot(): Promise<HomeFeedSnapshot> {
