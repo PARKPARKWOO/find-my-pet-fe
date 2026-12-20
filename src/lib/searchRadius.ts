@@ -15,15 +15,7 @@ export interface RadiusBands {
 
 const OTHER_FIXED: RadiusBands = { core: 30, likely: 100, possible: 300 };
 
-/**
- * 시간(h) → likely(95% 발견 거리, m) 통계 lookup table.
- * 출처: PetFBI / Missing Pet Partnership 실종 반려동물 발견 거리 통계.
- * - 단순 누적 이동거리(speed×time) 가 아니라 **직선 변위 95% 분위수**.
- * - 24h 중 활동시간 비율 + 배회 패턴(브라운 운동) 반영된 결과.
- *
- * DOG: 50% < 0.8km / 75% < 1.6km / 95% < 5km (3일).
- * CAT: 60% < 100m, 7일+ 부터 천천히 확장.
- */
+// 경과 시간(h)에 따른 수색 참고 거리(m). 실제 발견 확률을 뜻하지 않는다.
 const DOG_LIKELY_TABLE: Array<[hours: number, meters: number]> = [
   [1, 200],
   [6, 800],
@@ -130,10 +122,10 @@ export function formatElapsed(iso: string): string {
 }
 
 export const STAGE_LABEL: Record<TimeStage, string> = {
-  GOLDEN: "골든타임이에요. 지도 반경부터 수색하세요",
-  EXTENDED: "반경 수색과 전단지를 병행하세요",
-  DECLINING: "반경의 의미가 낮아지고 있어요. 보호소와 공공DB 확인이 더 효과적이에요",
-  FADING: "이제 반경보다 제보, 보호소, 공공DB 확인이 중요해요",
+  GOLDEN: "관할 지자체와 동물보호센터에 알리고 마지막으로 본 곳을 확인하세요",
+  EXTENDED: "목격 제보를 확인하며 주변을 살피고 전단지를 공유하세요",
+  DECLINING: "수색을 이어가며 인접 지역의 보호소 공고도 확인하세요",
+  FADING: "새 제보와 보호소 공고를 다시 살펴보세요",
   EXPIRED: "지도 반경은 참고용이에요. 다른 채널에 집중하세요",
 };
 

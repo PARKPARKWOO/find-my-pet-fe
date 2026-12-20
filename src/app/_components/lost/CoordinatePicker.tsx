@@ -19,7 +19,6 @@ export default function CoordinatePicker({ value, onChange, address, height = "3
 
   useEffect(() => {
     if (!address || userPickedRef.current) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const k: any = typeof window !== "undefined" ? (window as any).kakao : null;
     if (!k?.maps?.services) return;
     const geocoder = new k.maps.services.Geocoder();

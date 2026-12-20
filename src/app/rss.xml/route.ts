@@ -3,6 +3,8 @@ import { BASE_URL } from "@/app/constant/api";
 const SITE = "https://findmypet.platformholder.site";
 const PAGE_SIZE = 50;
 
+export const dynamic = "force-dynamic";
+
 interface PostSummary {
   id: string;
   title: string;
@@ -17,11 +19,19 @@ async function fetchRecentPosts(): Promise<PostSummary[]> {
   try {
     const res = await fetch(
       `${BASE_URL}/posts?pageSize=${PAGE_SIZE}&pageOffset=0&orderBy=CREATED_AT_DESC`,
-      { next: { revalidate: 600 } },
+      { cache: "no-store", signal: AbortSignal.timeout(8000), redirect: "error" },
     );
     if (!res.ok) return [];
     const json = await res.json();
-    return json?.data?.contents ?? [];
+    const contents = json?.data?.contents;
+    if (json?.success === false || !Array.isArray(contents)) return [];
+    return contents.filter((item) =>
+      item && !item.deleted && item.deletedAt == null &&
+      typeof item.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.id) &&
+      typeof item.title === "string" &&
+      (item.place == null || typeof item.place === "string") &&
+      (item.description == null || typeof item.description === "string")
+    );
   } catch {
     return [];
   }
@@ -42,7 +52,7 @@ export async function GET() {
 
   const items = posts
     .map((p) => {
-      const link = `${SITE}/lost/${p.id}`;
+      const link = `${SITE}/lost/${encodeURIComponent(p.id)}`;
       const pubDate = p.time ? new Date(p.time).toUTCString() : buildDate;
       const desc = (p.description ?? "").trim().slice(0, 300);
       return `
@@ -71,8 +81,7 @@ export async function GET() {
   return new Response(xml, {
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
-      // 10분 edge cache + revalidate
-      "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600",
+      "Cache-Control": "no-store, max-age=0",
     },
   });
 }

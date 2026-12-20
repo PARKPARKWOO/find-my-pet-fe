@@ -1,10 +1,8 @@
 'use client'
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
-import { format } from "date-fns";
-import { Calendar as CalendarIcon } from "lucide-react";
+import { useForm, useWatch } from "react-hook-form";
+import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -25,60 +23,18 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { TimePicker } from "@/components/ui/TimePicker";
-import { cn } from "@/lib/utils";
-import { Calendar } from "@/components/ui/calendar";
 import CoordinatePicker from "@/app/_components/lost/CoordinatePicker";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { useToast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
 import useLostPet from "@/store/lostPetStore";
 import LocalStorage from "@/lib/localStorage";
-import { useState } from "react";
+import { use, useCallback, useState } from "react";
 import BreedSelect from "@/app/_components/BreedSelect";
-import type { AnimalType } from "@/types/breed";
 import { ANIMAL_TYPE_LABEL, ANIMAL_TYPES } from "@/lib/animalType";
+import { editFormSchema as formSchema, parseLocalTime } from "@/app/_components/lost/lostFormSchema";
 
-
-const formSchema = z.object({
-  title: z.string()
-    .min(2, { message: "제목을 입력해 주세요." })
-    .nonempty({ message: "제목은 필수 입력 항목입니다." }),
-  
-  phoneNum: z.string()
-    .regex(/^010\d{8}$/, { message: "올바른 핸드폰 번호를 입력해 주세요." }),
-
-  gratuity: z.string()
-    .nonempty({ message: "사례금 없을 시 0을 입력해 주세요." }),
-
-  gender: z.enum(['male', 'female']),
-  description: z.string()
-    .min(1, { message: "상세 설명을 입력해 주세요." })
-    .nonempty({ message: "상세 설명은 필수 입력 항목입니다." }),
-
-  place: z.string()
-    .nonempty({ message: "장소를 입력해 주세요." }),
-
-  images: z.any(),
-  time: z.date({
-    required_error: "시간을 입력해 주세요.",
-    invalid_type_error: "올바른 날짜 형식을 입력해 주세요."
-  }).refine((date) => date < new Date(), {
-    message: "시간은 현재보다 이전이어야 합니다.",
-  }),
-  chatURL: z.any(),
-  customNickname: z.any(),
-  animalType: z.enum(["DOG", "CAT", "OTHER"]).default("DOG"),
-  breedId: z.string().nullable().optional(),
-  lat: z.number({ required_error: "지도에서 실종 위치를 선택해 주세요." }),
-  lng: z.number({ required_error: "지도에서 실종 위치를 선택해 주세요." }),
-});
-export default function LostPetRegister({ params }: { params: { id: string } }) {
+export default function LostPetRegister({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
   const {toast} = useToast()
   const [gratuity, setGratuity] = useState<"reward"|"negotiable"|"none">("none");
@@ -100,10 +56,17 @@ export default function LostPetRegister({ params }: { params: { id: string } }) 
       lng: typeof lostPetInfo?.lng === "number" ? lostPetInfo.lng : undefined,
     },
   });
-  const ID = params.id
-  
+  const { id: ID } = use(params);
 
-  const watchValues = form.watch(); // 입력 값 모니터링
+  const { setValue } = form;
+  const [animalType, lat, lng, place] = useWatch({
+    control: form.control,
+    name: ["animalType", "lat", "lng", "place"],
+  });
+  const onCoordinateChange = useCallback((latitude: number, longitude: number) => {
+    setValue("lat", latitude, { shouldValidate: true });
+    setValue("lng", longitude, { shouldValidate: true });
+  }, [setValue]);
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
     const body = {
@@ -163,7 +126,7 @@ export default function LostPetRegister({ params }: { params: { id: string } }) 
                           }`}
                           onClick={() => {
                             field.onChange(t);
-                            form.setValue("breedId", null);
+                            setValue("breedId", null);
                           }}
                         >
                           {ANIMAL_TYPE_LABEL[t]}
@@ -187,7 +150,7 @@ export default function LostPetRegister({ params }: { params: { id: string } }) 
                   </FormLabel>
                   <FormControl>
                     <BreedSelect
-                      animalType={(form.watch("animalType") as AnimalType) ?? "DOG"}
+                      animalType={animalType ?? "DOG"}
                       value={field.value ?? null}
                       onChange={(id) => field.onChange(id)}
                     />
@@ -204,7 +167,7 @@ export default function LostPetRegister({ params }: { params: { id: string } }) 
                 <FormItem>
                   <FormLabel>닉네임</FormLabel>
                   <FormControl>
-                    <Input placeholder="닉네임을 입력해주세요." {...field} />
+                    <Input placeholder="닉네임을 입력해주세요." {...field} value={field.value ?? ""} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -261,7 +224,6 @@ export default function LostPetRegister({ params }: { params: { id: string } }) 
                             type="number"
                             placeholder="사례금 입력 (만원)"
                             {...field}
-                            onChange={(e) => field.onChange(Number(e.target.value))} // 입력값을 숫자로 변환하여 저장
                           />
                         )}
                     </div>
@@ -277,40 +239,20 @@ export default function LostPetRegister({ params }: { params: { id: string } }) 
                 control={form.control}
                 name="time"
                 render={({ field }) => (
-                  <FormItem className="flex flex-col">
+                  <FormItem className="flex min-w-0 flex-col">
                     <FormLabel className="text-left">실종 시간</FormLabel>
-                    <Popover>
-                      <FormControl>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            className={cn(
-                              "justify-start text-left font-normal",
-                              !field.value && "text-muted-foreground"
-                            )}
-                          >
-                            <CalendarIcon className="mr-2 h-4 w-4" />
-                            {field.value
-                              ? format(field.value, "PPP HH:mm:ss")
-                              : "Pick a date"}
-                          </Button>
-                        </PopoverTrigger>
-                      </FormControl>
-                      <PopoverContent className="w-auto p-0">
-                        <Calendar
-                          mode="single"
-                          selected={field.value}
-                          onSelect={field.onChange}
-                          initialFocus
-                        />
-                        <div className="p-3 border-t border-border">
-                          <TimePicker
-                            setDate={field.onChange}
-                            date={field.value}
-                          />
-                        </div>
-                      </PopoverContent>
-                    </Popover>
+                    <FormControl>
+                      <Input
+                        type="datetime-local"
+                        step={1}
+                        className="min-w-0"
+                        name={field.name}
+                        ref={field.ref}
+                        onBlur={field.onBlur}
+                        onChange={(event) => field.onChange(parseLocalTime(event.currentTarget.value))}
+                      />
+                    </FormControl>
+                    <FormMessage />
                   </FormItem>
                 )}
               />
@@ -370,15 +312,12 @@ export default function LostPetRegister({ params }: { params: { id: string } }) 
                   <FormControl>
                     <CoordinatePicker
                       value={
-                        typeof watchValues.lat === "number" && typeof watchValues.lng === "number"
-                          ? { lat: watchValues.lat, lng: watchValues.lng }
+                        typeof lat === "number" && typeof lng === "number"
+                          ? { lat, lng }
                           : null
                       }
-                      onChange={(lat, lng) => {
-                        form.setValue("lat", lat, { shouldValidate: true });
-                        form.setValue("lng", lng, { shouldValidate: true });
-                      }}
-                      address={watchValues.place}
+                      onChange={onCoordinateChange}
+                      address={place}
                     />
                   </FormControl>
                   <FormMessage />
@@ -411,7 +350,7 @@ export default function LostPetRegister({ params }: { params: { id: string } }) 
                   <FormItem>
                     <FormLabel>오픈채팅 URL</FormLabel>
                     <FormControl>
-                      <Input placeholder="오픈채팅 URL을 입력해 주세요." {...field} />
+                      <Input placeholder="오픈채팅 URL을 입력해 주세요." {...field} value={field.value ?? ""} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

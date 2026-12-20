@@ -125,3 +125,18 @@ test("unavailable list, invalid payload and rejected batches fail without poison
   assert.equal(await invoke(), 0);
   assert.equal(calls.length, 2);
 });
+
+test("production notification sends the five canonical guides and no redirects or registration form", async (t) => {
+  const { calls, invoke } = await fixture(t);
+  const deploy = { GITHUB_EVENT_NAME: "deployment_status", FMP_MAIN_DEPLOYMENT_VERIFIED: "true" };
+  assert.equal(await invoke(deploy, ["--core-only"]), 0);
+  const paths = ["/", "/guide", "/faq", "/flyer", "/lost", "/abandonment", "/abandonment/region",
+    "/guide/dog-walk-safety", "/guide/lost-dog", "/guide/cat-escape-prevention",
+    "/guide/found-animal", "/guide/shelter-adoption"];
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].sort(), paths.sort());
+  for (const path of ["/posts", "/posts/old", "/register", "/%72egister", "/profile", "/guide/missing"]) {
+    assert.equal(await invoke({}, ["--url=https://findmypet.platformholder.site" + path]), 0);
+  }
+  assert.equal(calls.length, 1);
+});

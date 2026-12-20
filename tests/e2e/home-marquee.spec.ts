@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
-const FIXTURE_ORIGIN = "http://127.0.0.1:4311";
+import { APP_ORIGIN, FIXTURE_ORIGIN } from "./origins";
 
 type RequestSnapshot = {
   scenario: string;
@@ -25,7 +25,7 @@ async function abortNonLoopback(page: Page) {
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     const allowed =
-      url.hostname === "127.0.0.1" && (url.port === "4310" || url.port === "4311");
+      url.hostname === "127.0.0.1" && (url.origin === APP_ORIGIN || url.origin === FIXTURE_ORIGIN);
     if (allowed) await route.continue();
     else await route.abort("blockedbyclient");
   });
@@ -174,7 +174,7 @@ test("location lookup makes one exact request and renders only public statuses",
   page,
   request,
 }) => {
-  await context.grantPermissions(["geolocation"], { origin: "http://127.0.0.1:4310" });
+  await context.grantPermissions(["geolocation"], { origin: APP_ORIGIN });
   await context.setGeolocation({ latitude: 37.5665, longitude: 126.978 });
   await page.goto("/");
 

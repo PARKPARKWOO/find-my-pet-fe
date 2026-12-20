@@ -1,6 +1,8 @@
+import { serializeJsonLd } from "@/lib/jsonLd";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { fetchSidoList, regionPath, SITE_DOMAIN } from "@/lib/region";
+import RegionUnavailable from "./RegionUnavailable";
 
 export const revalidate = 86_400;
 
@@ -25,7 +27,8 @@ export const metadata: Metadata = {
 };
 
 export default async function RegionIndexPage() {
-  const sidoList = await fetchSidoList();
+  const sidoList = await fetchSidoList().catch(() => null);
+  if (!sidoList) return <RegionUnavailable />;
 
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
@@ -40,13 +43,12 @@ export default async function RegionIndexPage() {
     <main className="mx-auto w-full max-w-3xl px-4 py-8 pb-24">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
       <h1 className="text-2xl font-bold">지역별 유기동물 보호 공고</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        동물보호관리시스템 공공데이터 기준, 시도를 선택하면 시군구별 보호 공고를 볼 수
-        있습니다. 반려동물을 잃어버렸다면 실종 지역 주변 보호소 공고를 가장 먼저
-        확인하세요.
+        시도를 선택하면 국가동물보호정보시스템의 보호 공고를 시군구별로 볼 수 있습니다.
+        새 공고가 반영되기까지 시간이 걸릴 수 있으니 실종 지역과 인접 지역의 보호소에도 문의하세요.
       </p>
 
       <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -65,13 +67,13 @@ export default async function RegionIndexPage() {
       <section className="mt-10 rounded-lg border bg-muted/40 p-4 text-sm">
         <h2 className="font-semibold">반려동물을 잃어버리셨나요?</h2>
         <p className="mt-1 text-muted-foreground">
-          실종 직후 대처 순서는{" "}
+          관할 지자체나 동물보호센터에 유실 사실을 먼저 알리세요. 이후 확인할 사항은{" "}
           <Link href="/guide" className="underline">
-            실종동물 찾는법 가이드
+            실종동물 찾는 법
           </Link>
-          에, 보호소·공고 제도 관련 궁금증은{" "}
-          <Link href="/faq" className="underline">
-            자주 묻는 질문
+          과{" "}
+          <Link href="/faq#shelter-check" className="underline">
+            보호소에 확인하는 방법
           </Link>
           에 정리돼 있습니다.
         </p>

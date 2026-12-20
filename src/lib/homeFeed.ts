@@ -1,9 +1,11 @@
+import { isShelterId } from "./shelterId";
+
 export type MissingAnimalStatus = "SEARCHING" | "FOUND" | "SEEN";
 export type MarqueeKind = "SEARCHING" | "SEEN" | "PROTECTED";
 
 export interface LostPetSummary {
   id: string;
-  author: string;
+  author?: string;
   title: string;
   description: string;
   gratuity: number;
@@ -22,29 +24,18 @@ export interface NearbyLostPetSummary extends LostPetSummary {
   distanceKm: number;
 }
 
+/** Only fields used by the public feed and cards may cross the server/client boundary. */
 export interface AbandonedAnimalSummary {
   desertionNo: string;
-  filename: string | null;
   popfile: string | null;
   kindCd: string | null;
   sexCd: string | null;
   age: string | null;
   weight: string | null;
-  specialMark: string | null;
   happenPlace: string | null;
   happenDt: string | null;
   careNm: string | null;
-  careTel: string | null;
-  careAddr: string | null;
-  processState: string | null;
-  noticeNo: string | null;
-  noticeSdt: string | null;
-  noticeEdt: string | null;
-  effectiveNoticeEdt: string | null;
-  animalType: "DOG" | "CAT" | "OTHER" | null;
-  orgNm: string | null;
   noticeClosed: boolean;
-  noticeClosedAt: string | null;
 }
 
 export interface PagePayload<T> {
@@ -172,6 +163,54 @@ function trimmed(value: unknown): string | null {
 
   const normalized = value.trim();
   return normalized === "" ? null : normalized;
+}
+
+export function parseAbandonmentPage(body: unknown): PagePayload<AbandonedAnimalSummary> {
+  const { contents, totalCount, hasNextPage } = parsePagePayload<unknown>(body);
+  const cards = contents.map((row) => {
+    if (!isRecord(row) || typeof row.noticeClosed !== "boolean") {
+      throw new Error("Invalid public shelter notice");
+    }
+    const desertionNo = trimmed(row.desertionNo);
+    if (!isShelterId(desertionNo)) {
+      throw new Error("Invalid public shelter notice ID");
+    }
+    return {
+      desertionNo,
+      popfile: trimmed(row.popfile),
+      kindCd: trimmed(row.kindCd),
+      sexCd: trimmed(row.sexCd),
+      age: trimmed(row.age),
+      weight: trimmed(row.weight),
+      happenPlace: trimmed(row.happenPlace),
+      happenDt: trimmed(row.happenDt),
+      careNm: trimmed(row.careNm),
+      noticeClosed: row.noticeClosed,
+    };
+  });
+  return { contents: cards, totalCount, hasNextPage };
+}
+
+/** Legacy public post schema. Keep author, coordinates and unknown fields out of the initial HTML. */
+export function parseLostCards(body: unknown): PagePayload<LostPetSummary> {
+  const { contents, totalCount, hasNextPage } = parsePagePayload<unknown>(body);
+  const cards = contents.map((row): LostPetSummary => {
+    if (!isRecord(row) || typeof row.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(row.id) ||
+        typeof row.title !== "string" || typeof row.time !== "string" ||
+        !Number.isFinite(Date.parse(row.time)) ||
+        (row.missingAnimalStatus !== "SEARCHING" && row.missingAnimalStatus !== "SEEN" &&
+         row.missingAnimalStatus !== "FOUND")) {
+      throw new Error("Invalid public post");
+    }
+    return {
+      id: row.id, title: row.title, time: row.time, missingAnimalStatus: row.missingAnimalStatus,
+      description: trimmed(row.description) ?? "", place: trimmed(row.place) ?? "",
+      gratuity: typeof row.gratuity === "number" && Number.isFinite(row.gratuity) ? row.gratuity : 0,
+      thumbnail: trimmed(row.thumbnail), breedId: trimmed(row.breedId),
+      animalType: row.animalType === "DOG" || row.animalType === "CAT" ? row.animalType : "OTHER",
+    };
+  });
+  return { contents: cards, totalCount, hasNextPage };
 }
 
 function toLostMarqueeItem(item: LostPetSummary): MarqueeItem | null {

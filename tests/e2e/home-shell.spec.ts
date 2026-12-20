@@ -2,8 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { sanitizeWebServerEnv } from "../../playwright.config";
 
-const APP_ORIGIN = "http://127.0.0.1:4310";
-const FIXTURE_ORIGIN = "http://127.0.0.1:4311";
+import { APP_ORIGIN, FIXTURE_ORIGIN } from "./origins";
 const HOME_HEADING = "다시 만나는 길을, 동네와 함께.";
 const CATEGORY_NAMES = [
   "집을 잃었어요",
@@ -19,7 +18,7 @@ async function abortNonLoopback(page: Page) {
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     const allowed =
-      url.hostname === "127.0.0.1" && (url.port === "4310" || url.port === "4311");
+      url.hostname === "127.0.0.1" && (url.origin === APP_ORIGIN || url.origin === FIXTURE_ORIGIN);
     if (allowed) await route.continue();
     else await route.abort("blockedbyclient");
   });
@@ -34,6 +33,10 @@ async function waitForScreenshotReadiness(page: Page) {
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
+  });
+  // Keep the public contact address out of fixture screenshots.
+  await page.locator("footer").getByText(/^Contact /).evaluate((element) => {
+    element.textContent = "Contact test@example.invalid";
   });
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 }
@@ -120,10 +123,11 @@ test("home remains useful without JavaScript", async ({ browser }) => {
     ).toHaveAttribute("href", "/abandonment");
     const guide = page.getByRole("region", { name: "상황별 반려동물 안내" });
     for (const [name, href] of [
-      ["첫 수색 순서 보기", "/guide#수색"],
+      ["첫 행동 순서 보기", "/guide/lost-dog"],
       ["반환 절차 보기", "/faq#shelter-return"],
-      ["입양 과정 보기", "/faq#adoption-process"],
-      ["예방 방법 보기", "/posts/dog-escape-while-walking"],
+      ["입양 준비 순서 보기", "/guide/shelter-adoption"],
+      ["산책 안전 점검 보기", "/guide/dog-walk-safety"],
+      ["가입 없이 실종 전단지 만들기", "/flyer"],
     ] as const) {
       await expect(guide.getByRole("link", { name })).toHaveAttribute("href", href);
     }

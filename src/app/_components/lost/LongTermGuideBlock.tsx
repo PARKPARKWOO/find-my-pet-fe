@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { getTimeStage, elapsedHoursSince } from "@/lib/searchRadius";
 
 interface Props {
@@ -7,10 +8,7 @@ interface Props {
   place?: string;
 }
 
-/**
- * 72시간 이상 경과한 실종 건에 노출되는 "지도 반경 말고 이것부터 해라" 가이드.
- * 14일+ 면 더 강한 톤으로 전환.
- */
+// 실종 72시간 이후에 표시하는 추가 확인 사항.
 export default function LongTermGuideBlock({ missingTime, place }: Props) {
   const stage = getTimeStage(missingTime);
   if (stage === "GOLDEN" || stage === "EXTENDED") return null;
@@ -27,30 +25,22 @@ export default function LongTermGuideBlock({ missingTime, place }: Props) {
     >
       <h3 className="font-bold text-base mb-2">
         {isSevere
-          ? `${days}일 경과 — 지도 반경 의미가 낮아집니다`
-          : `${days}일 경과 — 전략을 바꾸세요`}
+          ? `${days}일 경과 — 최근 목격 장소를 다시 확인하세요`
+          : `${days}일 경과 — 수색 기록을 점검하세요`}
       </h3>
       <p className="text-sm mb-3 text-content-secondary">
         {isSevere
-          ? "이 시점부터 가장 효과적인 것:"
-          : "지도 반경보다 아래 채널이 더 중요합니다:"}
+          ? "목격 제보를 모으면서 다음 항목도 확인해 주세요."
+          : "주변 수색과 함께 확인해 주세요."}
       </p>
 
       <ul className="space-y-2 text-sm">
         <li>
           <b>유기동물 공공DB 매일 체크</b>
           {" — "}
-          <a
-            href="/"
-            className="text-forest underline"
-            onClick={(e) => {
-              e.preventDefault();
-              // 홈 페이지로 이동해 구조동물 탭 열기
-              window.location.href = "/?tab=abandonment";
-            }}
-          >
-            지금 구조동물 보기
-          </a>
+          <Link href="/abandonment" className="text-forest-strong underline">
+            지금 보호소 공고 보기
+          </Link>
         </li>
         <li>
           <b>근처 동물보호소 / 동물병원 임시보호 확인</b>

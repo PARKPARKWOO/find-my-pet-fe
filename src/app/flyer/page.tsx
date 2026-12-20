@@ -6,14 +6,20 @@ const SITE_DOMAIN = "https://findmypet.platformholder.site";
 const PAGE_URL = `${SITE_DOMAIN}/flyer`;
 const TITLE = "실종동물 전단지 만들기 — 가입 없이 바로 인쇄";
 const DESC =
-  "반려동물이 실종됐을 때 회원가입이나 게시글 등록 없이 바로 전단지를 만들어 인쇄·PDF 저장할 수 있습니다. 사진과 연락처를 넣고 A4 로 출력하세요.";
+  "반려동물이 실종됐을 때 회원가입이나 게시글 등록 없이 바로 전단지를 만들어 인쇄·PDF 저장할 수 있습니다. 사진과 연락처를 넣고 A4로 출력하세요.";
 
 export const metadata: Metadata = {
   title: `${TITLE} | 파인드마이펫`,
   description: DESC,
   alternates: { canonical: PAGE_URL },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: DESC,
+    images: ["/og.jpg"],
+  },
   openGraph: {
-    type: "article",
+    type: "website",
     url: PAGE_URL,
     siteName: "파인드마이펫",
     locale: "ko_KR",
@@ -40,19 +46,19 @@ export default function FlyerPage() {
       <section className="mx-auto w-full max-w-2xl px-4 pb-12 text-sm text-content-secondary">
         <h2 className="font-semibold text-content-primary">전단지를 붙인 다음엔?</h2>
         <p className="mt-2 leading-relaxed">
-          실종 소식을{" "}
+          여기서 만든 전단지의 QR 코드는 오픈채팅으로 연결돼요. 실종 소식을{" "}
           <Link href="/register" className="underline">
             게시글로도 등록
           </Link>
-          해 두면 전단지 QR 이 오픈채팅 대신 사진과 목격 제보를 함께 보여주는 상세 페이지로
-          연결돼요. 회원가입 없이 카카오 로그인만으로 등록할 수 있어요.
+          한 뒤 내 실종 글에서 새 전단지를 만들면 QR 코드가 해당 글의 공개 상세 화면으로 연결돼요.
+          이미 인쇄한 전단지의 연결 주소는 바뀌지 않아요.
         </p>
         <p className="mt-3 leading-relaxed">
           전단지를 붙인 뒤에는{" "}
           <Link href="/guide" className="underline">
             실종 대응 가이드
-          </Link>{" "}
-          의 다음 단계(동물병원·경찰·보호소 확인)도 함께 진행해 보세요.
+          </Link>
+          에서 동물병원과 보호소에 문의하는 방법도 확인하세요.
         </p>
       </section>
     </main>

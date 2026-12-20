@@ -102,7 +102,7 @@ test("notice collectors continue past an empty page only when hasNextPage is tru
     /async function collectAbandonedUrls[\s\S]*?(?=\/\*\* 지역별 공고 페이지)/,
   )?.[0];
   const sitemapCollector = sitemapSource.match(
-    /async function fetchAllAbandoned[\s\S]*?(?=async function safeGetAllPosts)/,
+    /async function fetchAllAbandoned[\s\S]*?(?=async function fetchRegionUrls)/,
   )?.[0];
 
   assert.ok(indexNowCollector, "IndexNow abandoned collector must exist");
@@ -151,26 +151,27 @@ test("integrated search marks ended shelter notices with the backend status", ()
 
 test("FAQ distinguishes the seven-day notice minimum from ten-day ownership transfer", () => {
   const { FAQ_ENTRIES } = loadTypeScriptModule(
-    path.join(root, "src/lib/featuredGuides.ts"),
+    path.join(root, "src/content/faq.ts"),
   );
   const source = FAQ_ENTRIES.map(({ a }) => a).join("\n");
 
-  assert.match(source, /7일|칠일|일주일/);
+  assert.match(source, /7일 이상/);
   assert.match(source, /10일|십일/);
   assert.match(source, /소유권.*(취득|귀속|이전)|(취득|귀속|이전).*소유권/);
   assert.match(source, /10일[\s\S]{0,80}소유자[\s\S]{0,40}알 수 없/);
   assert.doesNotMatch(source, /공고\s*후\s*10일이\s*지나면\s*소유권/);
   assert.doesNotMatch(source, /공고\s*기간이\s*끝난\s*동물부터\s*입양이\s*가능/);
   assert.doesNotMatch(source, /진행중인\s*공고만\s*노출됩니다/);
-  assert.match(source, /진행 중인 공고\(OPEN\)[\s\S]{0,40}기본/);
-  assert.match(source, /공고 종료\(CLOSED\)[\s\S]{0,80}전체 필터[\s\S]{0,120}안내/);
-  assert.match(source, /통합검색[\s\S]{0,80}공고 종료[\s\S]{0,40}뱃지/);
+  assert.match(source, /진행 중인 공고.*기본/);
+  assert.match(source, /공고 종료.*전체.*필터.*종료 공고/);
+  assert.match(source, /통합검색.*공고 종료.*표시/);
+  assert.match(source, /보호·입양·반환 상태.*보호소에 확인/);
 });
 
 test("FAQ page renders its registry without static contract-only copy", () => {
   const source = read("src/app/faq/page.tsx");
 
-  assert.match(source, /import\s*\{\s*FAQ_ENTRIES\s*\}\s*from\s*["']@\/lib\/featuredGuides["']/);
+  assert.match(source, /import\s*\{[^}]*FAQ_ENTRIES[^}]*\}\s*from\s*["']@\/content\/faq["']/);
   assert.match(source, /mainEntity:\s*FAQ_ENTRIES\.map/);
   assert.doesNotMatch(source, /Static content-contract compatibility/);
 });

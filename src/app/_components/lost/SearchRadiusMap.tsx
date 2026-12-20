@@ -132,9 +132,12 @@ export default function SearchRadiusMap({
         <MapMarker position={{ lat, lng }} />
       </Map>
 
+      <p className="mt-2 text-xs text-content-secondary">
+        수색 순서를 정하기 위한 추정 범위예요. 목격 제보가 있다면 표시된 범위 밖도 확인해 주세요.
+      </p>
       {animalType === "CAT" && (
         <div className="mt-2 text-xs p-2 bg-waiting/10 border border-waiting/40 rounded">
-          고양이는 대부분 <b>150m 이내</b>에 숨어있습니다. 반경 외곽보다 창고·차 밑·좁은 틈을 먼저 살펴보세요.
+          창고, 주차된 차 밑과 좁은 틈처럼 가까운 은신처도 확인해 주세요.
         </div>
       )}
 
@@ -230,7 +233,7 @@ function Legend({
     <div className="mt-2 flex items-center gap-3 text-xs text-content-secondary flex-wrap">
       <span className="flex items-center gap-1">
         <span className="w-3 h-3 rounded-full inline-block" style={{ background: COLORS.CORE.fill, border: `1px solid ${COLORS.CORE.stroke}` }} />
-        Core (가장 확률 높음)
+        우선 확인 구역
       </span>
       <span className="flex items-center gap-1">
         <span className="w-3 h-3 rounded-full inline-block" style={{ background: COLORS.LIKELY.fill, border: `1px solid ${COLORS.LIKELY.stroke}` }} />

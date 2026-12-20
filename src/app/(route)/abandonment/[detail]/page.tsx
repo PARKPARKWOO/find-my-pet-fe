@@ -2,7 +2,15 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { BASE_URL } from "@/app/constant/api";
+import { cache } from "react";
+import { headers } from "next/headers";
+import { notFound } from "next/navigation";
+import {
+  SHELTER_HEADER,
+  fetchShelterDetail,
+  readShelterResult,
+} from "@/lib/abandonmentDetail";
+import { serializeJsonLd } from "@/lib/jsonLd";
 import { Button } from "@/app/_components/ui/button";
 import { formatDate } from "@/lib/utils";
 import {
@@ -18,76 +26,28 @@ import ClosedNoticeBanner from "@/app/_components/abandonment/ClosedNoticeBanner
 
 const SITE_DOMAIN = "https://findmypet.platformholder.site";
 
-interface AbandonedPet {
-  desertionNo: string;
-  filename: string | null;
-  popfile: string | null;
-  kindCd: string | null;
-  sexCd: string | null;
-  age: string | null;
-  weight: string | null;
-  specialMark: string | null;
-  happenPlace: string | null;
-  happenDt: string | null;
-  careNm: string | null;
-  careTel: string | null;
-  careAddr: string | null;
-  processState: string | null;
-  noticeNo: string | null;
-  noticeSdt: string | null;
-  noticeEdt: string | null;
-  /** 백엔드가 계산한 표시용 종료일. OPEN/CLOSED 판정에는 사용하지 않는다. */
-  effectiveNoticeEdt?: string | null;
-  animalType: string | null;
-  orgNm?: string | null;
-  /** 백엔드가 판정한 공고 종료 여부. */
-  noticeClosed?: boolean | null;
-  noticeClosedAt?: string | null;
-}
+type Props = { params: Promise<{ detail: string }> };
 
-/**
- * 공고가 종료돼도 이 엔드포인트는 **200 을 반환한다** (백엔드가 `closed_at` 을 필터하지 않는다).
- * 이미 색인·공유된 URL 을 404 로 만들지 않기 위한 의도된 동작이고, 그래서 종료 안내 배너를
- * 띄울 페이지가 실제로 살아 있다.
- */
-async function fetchByDesertionNo(no: string): Promise<AbandonedPet | null> {
-  try {
-    const res = await fetch(`${BASE_URL}/abandoned-animals/${encodeURIComponent(no)}`, {
-      next: { revalidate: 600 },
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    return (json?.data as AbandonedPet) ?? null;
-  } catch {
-    return null;
-  }
-}
+const getDetail = cache(async (id: string) => {
+  const value = (await headers()).get(SHELTER_HEADER);
+  const result = readShelterResult(id, value) ?? await fetchShelterDetail(id);
+  if (result.state === "missing") notFound();
+  return result;
+});
 
-export async function generateMetadata({
-  params,
-}: {
-  params: { detail: string };
-}): Promise<Metadata> {
-  const pet = await fetchByDesertionNo(params.detail);
-  const url = `${SITE_DOMAIN}/abandonment/${params.detail}`;
-  if (!pet) {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { detail } = await params;
+  const result = await getDetail(detail);
+  const url = `${SITE_DOMAIN}/abandonment/${encodeURIComponent(detail)}`;
+  if (result.state === "unavailable") {
     return {
       title: "보호 공고 | 파인드마이펫",
       description: "전국 보호소 유기동물 보호 공고 정보",
       alternates: { canonical: url },
-      // 존재하지 않는/내려간 공고 — 색인 제외 (검색 품질 신호 보호)
-      robots: { index: false, follow: true },
     };
   }
-  /**
-   * 백엔드가 CLOSED 로 판정한 공고는 noindex 로 검색 유입을 끊는다. 단 URL 은 200 + follow 로 살려둔다 —
-   * 이미 색인된 2만여 건을 404 로 만들면 외부 링크·SNS 공유·북마크가 전부 깨지고, 얻는 건
-   * "색인 제거가 조금 빠르다" 뿐인데 그건 noindex 로도 된다.
-   *
-   * canonical 은 self 유지. 개체 상세 → 지역 목록은 등가 콘텐츠가 아니라서 canonical 을 옮기면
-   * 무시되거나(최선) noindex 가 대상 페이지로 번질 위험이 있다. self-canonical + noindex 가
-   * 서로 모순 없는 유일한 조합이다.
-   */
+  const { pet } = result;
+  // 공고 종료가 확인된 경우에만 공개 상세의 검색 노출을 중단한다.
   const closed = isNoticeClosed(pet);
   const kind = formatKindLabel(pet.kindCd) ?? "구조동물";
   const place = pet.happenPlace ?? pet.careAddr ?? "";
@@ -136,27 +96,21 @@ export async function generateMetadata({
   };
 }
 
-export default async function AbandonmentDetailPage({
-  params,
-}: {
-  params: { detail: string };
-}) {
-  const pet = await fetchByDesertionNo(params.detail);
-
-  if (!pet) {
+export default async function AbandonmentDetailPage({ params }: Props) {
+  const { detail } = await params;
+  const result = await getDetail(detail);
+  if (result.state === "unavailable") {
     return (
-      <div className="w-full max-w-2xl mx-auto py-20 text-center">
-        <h1 className="text-xl font-bold mb-2">공고 정보를 찾을 수 없어요</h1>
-        <p className="text-sm text-content-muted mb-6">
-          이미 보관 기간이 지나 내려갔거나, 등록 전 단계일 수 있습니다.
-        </p>
-        <Link href="/">
-          <Button>홈으로</Button>
-        </Link>
-      </div>
+      <main className="mx-auto max-w-2xl py-20 text-center">
+        <h1 className="mb-2 text-xl font-bold">보호 공고를 불러오지 못했어요</h1>
+        <p className="mb-6 text-sm text-content-muted">잠시 후 다시 시도해 주세요.</p>
+        <a href={`/abandonment/${encodeURIComponent(detail)}`} className="mr-6 underline">다시 시도</a>
+        <Link href="/abandonment" className="underline">보호 공고 목록</Link>
+      </main>
     );
   }
 
+  const { pet } = result;
   const closed = isNoticeClosed(pet);
   const kind = formatKindLabel(pet.kindCd) ?? "구조동물";
   const displayedNoticeEdt = resolveDisplayedNoticeEdt(pet);
@@ -184,14 +138,14 @@ export default async function AbandonmentDetailPage({
     <>
       <script
         type="application/ld+json"
-        // eslint-disable-next-line react/no-danger
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(ldJson) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(ldJson) }}
       />
       <div className="w-full h-full mb-[100px]">
         <div className="w-full flex justify-between mb-[50px]">
           <Link href="/">
             <Button size="icon">
-              <ArrowLeft />
+              <ArrowLeft aria-hidden="true" />
+              <span className="sr-only">홈으로</span>
             </Button>
           </Link>
         </div>
@@ -216,7 +170,7 @@ export default async function AbandonmentDetailPage({
                 : `${kind} — ${pet.careNm ?? "보호소"}에서 보호중`
             }
             description={`발견: ${pet.happenPlace ?? ""}${pet.happenDt ? ` (${formatDate(pet.happenDt)})` : ""}. ${pet.specialMark ?? ""}`}
-            url={`${SITE_DOMAIN}/abandonment/${params.detail}`}
+            url={`${SITE_DOMAIN}/abandonment/${encodeURIComponent(detail)}`}
             imageUrl={pet.popfile ?? pet.filename}
           />
         </div>
@@ -247,7 +201,7 @@ export default async function AbandonmentDetailPage({
               <h1 className="text-2xl font-extrabold tracking-tight text-content-primary sm:text-3xl">
                 {kind}
               </h1>
-              {pet.careNm && (
+              {pet.careNm && !closed && (
                 <p className="mt-1.5 text-content-secondary">{pet.careNm}에서 보호하고 있어요</p>
               )}
               <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4">
@@ -346,15 +300,15 @@ function DetailFact({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-function formatSexLabel(sexCd: string | null): string | null {
+function formatSexLabel(sexCd: string | null | undefined): string | null {
   if (!sexCd) return null;
   return { M: "수컷", F: "암컷", Q: "성별 미상" }[sexCd] ?? sexCd;
 }
 
-function formatAgeLabel(age: string | null): string | null {
+function formatAgeLabel(age: string | null | undefined): string | null {
   return age ? age.replace("(년생)", "년생").trim() : null;
 }
 
-function formatWeightLabel(weight: string | null): string | null {
+function formatWeightLabel(weight: string | null | undefined): string | null {
   return weight ? weight.replace(/\(?kg\)?/i, "kg").trim() : null;
 }

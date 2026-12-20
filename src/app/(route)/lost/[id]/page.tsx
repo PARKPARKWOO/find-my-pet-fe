@@ -1,3 +1,6 @@
+import { cache } from "react";
+import { notFound } from "next/navigation";
+import { serializeJsonLd } from "@/lib/jsonLd";
 import type { Metadata } from "next";
 import { BASE_URL } from "@/app/constant/api";
 import LostDetailClient from "./LostDetailClient";
@@ -11,24 +14,30 @@ interface PostDetail {
   imageUrls: Array<{ id: string; image: string }>;
   missingAnimalStatus: "SEARCHING" | "FOUND" | "SEEN";
   time: string;
-  author: string;
 }
 
-/** 서버 사이드에서 게시글 상세 fetch — 인증 없는 public 조회 (revalidate 5분 캐시). */
-async function fetchPost(id: string): Promise<PostDetail | null> {
+const fetchPost = cache(async (id: string): Promise<PostDetail | null> => {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) notFound();
   try {
-    const res = await fetch(`${BASE_URL}/post/${id}`, { next: { revalidate: 300 } });
+    const res = await fetch(BASE_URL + "/post/" + encodeURIComponent(id), {
+      cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(5000),
+    });
     if (!res.ok) return null;
     const json = await res.json();
-    return (json?.data as PostDetail) ?? null;
+    const post = json?.data;
+    if (json?.success !== true || !post || typeof post.title !== "string" ||
+        typeof post.description !== "string" || !Array.isArray(post.imageUrls) ||
+        !post.imageUrls.every((item: {image?: unknown}) => typeof item?.image === "string")) return null;
+    return post;
   } catch {
     return null;
   }
-}
+});
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
-  const post = await fetchPost(params.id);
-  const url = `${SITE_DOMAIN}/lost/${params.id}`;
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const post = await fetchPost(id);
+  const url = `${SITE_DOMAIN}/lost/${id}`;
   if (!post) {
     return {
       title: "실종 게시글 | 파인드마이펫",
@@ -72,8 +81,9 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   };
 }
 
-export default async function LostDetailPage({ params }: { params: { id: string } }) {
-  const post = await fetchPost(params.id);
+export default async function LostDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const post = await fetchPost(id);
   // JSON-LD: Article schema 로 검색 색인 풍부화. 본문 인터랙션은 client 컴포넌트가 담당.
   const ldJson = post
     ? {
@@ -81,7 +91,6 @@ export default async function LostDetailPage({ params }: { params: { id: string 
         "@type": "Article",
         headline: post.title,
         description: post.description,
-        author: { "@type": "Person", name: post.author },
         datePublished: post.time,
         image: post.imageUrls?.map((i) => i.image) ?? [],
         inLanguage: "ko-KR",
@@ -93,11 +102,10 @@ export default async function LostDetailPage({ params }: { params: { id: string 
       {ldJson && (
         <script
           type="application/ld+json"
-          // eslint-disable-next-line react/no-danger
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(ldJson) }}
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(ldJson) }}
         />
       )}
-      <LostDetailClient params={params} />
+      <LostDetailClient key={id} params={{ id }} />
     </>
   );
 }

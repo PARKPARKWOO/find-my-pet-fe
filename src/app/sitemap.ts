@@ -1,14 +1,12 @@
 import type { MetadataRoute } from "next";
 import { BASE_URL } from "@/app/constant/api";
-import { getAllPosts } from "@/lib/parsePost";
-import {
-  happenDtCutoff,
-  happenDtToDate,
-  isNoticeClosed,
-  normalizeYyyyMmDd,
-} from "@/lib/abandonment";
+import { getAllGuides } from "@/lib/parseGuide";
+import { isShelterId } from "@/lib/shelterId";
+import { regionLinks } from "@/lib/regionLinks";
+import { happenDtCutoff, isNoticeClosed, normalizeYyyyMmDd } from "@/lib/abandonment";
 
 const DOMAIN_URL = "https://findmypet.platformholder.site";
+const SITEMAP_MAX_URLS = 50_000;
 const POSTS_PAGE_SIZE = 100;
 const POSTS_MAX_PAGES = 10; // 최대 1000건만 sitemap 에 포함 (그 이상은 정적 page param 추가 필요)
 
@@ -29,17 +27,7 @@ const POSTS_MAX_PAGES = 10; // 최대 1000건만 sitemap 에 포함 (그 이상�
  */
 const ABANDONED_FRESHNESS_DAYS = 90;
 
-/**
- * 수집 전체에 거는 벽시계 예산(ms).
- *
- * sitemap 은 정적 생성되고, Next 는 **한 페이지가 60초를 넘기면 워커에 SIGTERM 을 보내고 3회 재시도
- * 뒤 빌드 전체를 실패**시킨다. 이 파일은 최대 160+18 회의 원격 요청을 하므로 백엔드가 조금만 느려도
- * 그 한계를 넘는다 — 실제로 2026-07-26 프로덕션 배포가 이 이유로 연속 실패했다.
- *
- * 그래서 "가능한 만큼 모으고 시간이 다 되면 멈춘다" 로 바꾼다. **줄어든 sitemap 은 다음 빌드가
- * 복구하지만, 실패한 빌드는 아무것도 배포하지 못한다.** 60초에서 페이지 직렬화 등 나머지 작업 몫을
- * 빼고 잡는다.
- */
+/** 느린 목록 조회가 전체 사이트맵 응답을 막지 않도록 수집 시간을 제한한다. */
 const COLLECT_BUDGET_MS = 35_000;
 
 /** 개별 요청 상한. 하나가 멈춰도 전체 예산을 혼자 다 먹지 못하게 한다. */
@@ -95,9 +83,40 @@ async function fetchJson(url: string, revalidate: number, deadline: Deadline): P
   });
 }
 
+/** 실종 글에는 개인정보와 삭제 상태가 포함되므로 Data Cache를 사용하지 않는다. */
+async function fetchNoStoreJson(url: string, deadline: Deadline): Promise<unknown | null> {
+  const budget = Math.min(REQUEST_TIMEOUT_MS, deadline.remaining());
+  if (budget <= 0) return null;
+
+  return new Promise<unknown | null>((resolve) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      resolve(null);
+    }, budget);
+    fetch(url, {
+      cache: "no-store",
+      headers: { accept: "application/json" },
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (json) => {
+          clearTimeout(timer);
+          resolve(json);
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(null);
+        },
+      );
+  });
+}
+
 interface ApiPostSummary {
   id: string;
-  time?: string;
+  deleted?: boolean;
+  deletedAt?: string | null;
 }
 
 interface ApiAbandonedSummary {
@@ -112,21 +131,24 @@ interface ApiAbandonedSummary {
   processState?: string | null;
 }
 
-/** 백엔드에서 실종 게시글 ID + 작성 시간 listing. 실패 시 빈 배열로 fallback (sitemap 자체는 빌드 됨). */
-async function fetchAllPosts(deadline: Deadline): Promise<ApiPostSummary[]> {
-  const result: ApiPostSummary[] = [];
+/** 공개 실종 글의 유효한 ID만 반환한다. */
+async function fetchLostIds(deadline: Deadline): Promise<string[]> {
+  const result: string[] = [];
   for (let page = 0; page < POSTS_MAX_PAGES; page++) {
     if (deadline.expired()) break;
-    const json = await fetchJson(
+    const json = await fetchNoStoreJson(
       `${BASE_URL}/posts?pageSize=${POSTS_PAGE_SIZE}&pageOffset=${page}&orderBy=CREATED_AT_DESC`,
-      600,
       deadline,
-    );
-    if (!json) break;
-    const contents: ApiPostSummary[] = json?.data?.contents ?? [];
-    if (contents.length === 0) break;
-    result.push(...contents);
-    if (!json?.data?.hasNextPage) break;
+    ) as { success?: boolean; data?: { contents?: ApiPostSummary[]; hasNextPage?: boolean } } | null;
+    const contents = json?.data?.contents;
+    if (json?.success === false || !Array.isArray(contents) || contents.length === 0) break;
+    for (const item of contents) {
+      if (!item || item.deleted || item.deletedAt != null) continue;
+      if (typeof item.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.id)) {
+        result.push(item.id);
+      }
+    }
+    if (json?.data?.hasNextPage !== true) break;
   }
   return result;
 }
@@ -207,7 +229,7 @@ async function fetchAllAbandoned(deadline: Deadline): Promise<ApiAbandonedSummar
     for (let i = 0; i < batch.length; i++) {
       const json = batch[i];
       const pageNo = pageNos[i];
-      if (!json) {
+      if (!json || json.success === false) {
         stopped = true;
         break;
       }
@@ -223,7 +245,7 @@ async function fetchAllAbandoned(deadline: Deadline): Promise<ApiAbandonedSummar
       let staleInPage = 0;
 
       for (const item of contents) {
-        if (!item?.desertionNo) continue;
+        if (!isShelterId(item?.desertionNo)) continue;
         const happenDt = normalizeYyyyMmDd(item.happenDt);
         if (happenDt !== null) {
           lastDatedHappenDt = happenDt;
@@ -239,7 +261,7 @@ async function fetchAllAbandoned(deadline: Deadline): Promise<ApiAbandonedSummar
         //
         // 종료 공고는 서버가 이미 걸러 주지만(noticeStatus=OPEN) 항목 단위로 한 번 더 본다:
         // 상태 판정은 백엔드 boolean 만 신뢰한다. 날짜와 processState 는 판정에 사용하지 않는다.
-        if (isNoticeClosed(item)) continue;
+        if (typeof item.noticeClosed !== "boolean" || isNoticeClosed(item)) continue;
         result.push(item);
       }
 
@@ -287,32 +309,9 @@ async function fetchAllAbandoned(deadline: Deadline): Promise<ApiAbandonedSummar
   return result;
 }
 
-async function safeGetAllPosts(): Promise<Array<{ slug: string }>> {
-  try {
-    const r = await getAllPosts();
-    return r as unknown as Array<{ slug: string }>;
-  } catch {
-    return [];
-  }
-}
-
-/** 지역명이 비어있는(공공데이터상 orgdownNm=null) 항목 방어 — `/region/{sido}/null` 404 URL 생성 차단. */
-function regionSlug(orgdownNm: string | null | undefined): string | null {
-  if (typeof orgdownNm !== "string") return null;
-  const trimmed = orgdownNm.trim();
-  return trimmed.length > 0 ? encodeURIComponent(trimmed) : null;
-}
-
-/** 지역별 공고 페이지(/abandonment/region/*) — 시도 + 전체 시군구. 실패 시 빈 배열. */
 async function fetchRegionUrls(deadline: Deadline): Promise<string[]> {
   const sidoJson = await fetchJson(`${BASE_URL}/abandoned-animals/sido`, 86_400, deadline);
-  if (!sidoJson) return [];
-  const sidoList: Array<{ orgCd: string | null; orgdownNm: string | null }> = sidoJson?.data ?? [];
-
-  const valid = sidoList
-    .map((sido) => ({ slug: regionSlug(sido?.orgdownNm), orgCd: sido?.orgCd }))
-    // orgdownNm 이 null 인 시도는 라우트 자체가 성립하지 않는다 → 건너뜀
-    .filter((s): s is { slug: string; orgCd: string } => Boolean(s.slug && s.orgCd));
+  const valid = regionLinks(sidoJson?.data);
 
   // 시도는 17개뿐이라 한 번에 병렬로 받는다 — 직렬로 돌리면 왕복 지연만으로 예산을 갉아먹는다.
   const sigungu = await Promise.all(
@@ -325,23 +324,18 @@ async function fetchRegionUrls(deadline: Deadline): Promise<string[]> {
     ),
   );
 
-  const urls: string[] = [`${DOMAIN_URL}/abandonment/region`];
+  const urls: string[] = [];
   valid.forEach((sido, i) => {
     urls.push(`${DOMAIN_URL}/abandonment/region/${sido.slug}`);
     // 시군구 하나 실패해도 시도 페이지와 나머지는 계속 살린다.
-    const sggList: Array<{ orgdownNm: string | null }> = sigungu[i]?.data ?? [];
-    for (const sgg of sggList) {
-      // 인천/경남 등 일부 시군구는 orgdownNm 이 null 로 내려온다.
-      // 그대로 두면 `/region/{sido}/null` 404 URL 이 sitemap 에 실린다.
-      const sggSlug = regionSlug(sgg?.orgdownNm);
-      if (!sggSlug) continue;
-      urls.push(`${DOMAIN_URL}/abandonment/region/${sido.slug}/${sggSlug}`);
+    for (const district of regionLinks(sigungu[i]?.data, sido.orgCd)) {
+      urls.push(`${DOMAIN_URL}/abandonment/region/${sido.slug}/${district.slug}`);
     }
   });
   return urls;
 }
 
-/** URL 중복 제거 — 먼저 등장한 엔트리를 유지(정적 > 지역 > 실종 > 유기 > MDX 우선순위). */
+/** URL 중복 제거 — 먼저 등장한 엔트리를 유지한다. */
 function dedupeByUrl(entries: MetadataRoute.Sitemap): MetadataRoute.Sitemap {
   const seen = new Set<string>();
   const unique: MetadataRoute.Sitemap = [];
@@ -354,64 +348,57 @@ function dedupeByUrl(entries: MetadataRoute.Sitemap): MetadataRoute.Sitemap {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  // 예산은 네 수집기가 공유한다 — 전체가 60초 안에 끝나야 하지 개별이 아니다.
+  // 예산은 모든 수집기가 공유한다 — 전체가 60초 안에 끝나야 하지 개별이 아니다.
   const deadline = makeDeadline(COLLECT_BUDGET_MS);
-  const [posts, abandoned, mdxPosts, regionUrls] = await Promise.all([
-    fetchAllPosts(deadline),
+  const [lostIds, abandoned, regionUrls] = await Promise.all([
+    fetchLostIds(deadline),
     fetchAllAbandoned(deadline),
-    safeGetAllPosts(),
     fetchRegionUrls(deadline),
   ]);
 
-  const lostPosts: MetadataRoute.Sitemap = posts.map((p: ApiPostSummary) => ({
-    url: `${DOMAIN_URL}/lost/${p.id}`,
-    lastModified: p.time ? new Date(p.time) : new Date(),
+  // 작성 시각과 발견일은 문서 수정일이 아니다. 명시적인 수정일이 있는 문서만 lastmod를 제공한다.
+  const lostPosts: MetadataRoute.Sitemap = lostIds.map((id) => ({
+    url: `${DOMAIN_URL}/lost/${id}`,
     changeFrequency: "weekly" as const,
     priority: 0.7,
   }));
 
-  // 목록이 happenDt 내림차순이라 결과도 최신 공고 순으로 유지된다.
-  // lastModified 는 발견일 기준 — 빌드 시각(new Date())으로 채우면 리빌드마다
-  // "전 페이지가 방금 변경됨" 이라는 거짓 신호를 보내 최신순 신호가 희석된다.
   const abandonedPages: MetadataRoute.Sitemap = abandoned.map((a) => ({
     url: `${DOMAIN_URL}/abandonment/${a.desertionNo}`,
-    lastModified: happenDtToDate(a.happenDt) ?? new Date(),
     changeFrequency: "weekly" as const,
     priority: 0.5,
   }));
 
-  const mdxEntries: MetadataRoute.Sitemap = mdxPosts.map((post) => ({
-    url: `${DOMAIN_URL}${post.slug}`,
-    lastModified: new Date(),
+  const guideEntries: MetadataRoute.Sitemap = getAllGuides().map((guide) => ({
+    url: `${DOMAIN_URL}/guide/${guide.slug}`,
+    lastModified: guide.updatedAt,
     changeFrequency: "monthly" as const,
     priority: 0.4,
   }));
 
   const staticPages: MetadataRoute.Sitemap = [
-    { url: DOMAIN_URL, lastModified: new Date(), changeFrequency: "daily", priority: 1.0 },
-    { url: `${DOMAIN_URL}/lost`, lastModified: new Date(), changeFrequency: "daily", priority: 0.8 },
-    { url: `${DOMAIN_URL}/abandonment`, lastModified: new Date(), changeFrequency: "daily", priority: 0.8 },
-    { url: `${DOMAIN_URL}/posts`, lastModified: new Date(), changeFrequency: "weekly", priority: 0.6 },
-    { url: `${DOMAIN_URL}/guide`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.5 },
-    { url: `${DOMAIN_URL}/faq`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.5 },
-    { url: `${DOMAIN_URL}/flyer`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.5 },
-    { url: `${DOMAIN_URL}/register`, lastModified: new Date(), changeFrequency: "yearly", priority: 0.3 },
-    { url: `${DOMAIN_URL}/privacy`, lastModified: new Date(), changeFrequency: "yearly", priority: 0.3 },
-    { url: `${DOMAIN_URL}/terms`, lastModified: new Date(), changeFrequency: "yearly", priority: 0.3 },
+    { url: DOMAIN_URL, changeFrequency: "daily", priority: 1.0 },
+    { url: `${DOMAIN_URL}/abandonment/region`, changeFrequency: "daily", priority: 0.6 },
+    { url: `${DOMAIN_URL}/guide`, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${DOMAIN_URL}/faq`, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${DOMAIN_URL}/flyer`, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${DOMAIN_URL}/privacy`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${DOMAIN_URL}/terms`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${DOMAIN_URL}/lost`, changeFrequency: "daily", priority: 0.8 },
+    { url: `${DOMAIN_URL}/abandonment`, changeFrequency: "daily", priority: 0.8 },
   ];
 
   const regionPages: MetadataRoute.Sitemap = regionUrls.map((url) => ({
     url,
-    lastModified: new Date(),
     changeFrequency: "daily" as const,
     priority: 0.6,
   }));
 
   return dedupeByUrl([
     ...staticPages,
+    ...guideEntries,
     ...regionPages,
     ...lostPosts,
     ...abandonedPages,
-    ...mdxEntries,
-  ]);
+  ]).slice(0, SITEMAP_MAX_URLS);
 }

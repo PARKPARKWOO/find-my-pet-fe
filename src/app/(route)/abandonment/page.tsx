@@ -1,3 +1,6 @@
+import { serializeJsonLd } from "@/lib/jsonLd";
+import { toAbandonmentSeed } from "@/lib/homeFeed";
+import { getAbandonmentFirstPage } from "@/lib/homeFeed.server";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -24,7 +27,15 @@ export const metadata: Metadata = {
   },
 };
 
-export default function AbandonmentIndexPage() {
+export default async function AbandonmentIndexPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { page, type, status, sido, sigungu } = await searchParams;
+  const defaultQuery = page === undefined && !sido && !sigungu &&
+    (!type || type === "ALL") && (!status || status === "OPEN");
+  const initialPage = defaultQuery ? toAbandonmentSeed(await getAbandonmentFirstPage()) : undefined;
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -46,11 +57,11 @@ export default function AbandonmentIndexPage() {
     <main className="mx-auto w-full max-w-6xl px-4 py-8 pb-24">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(collectionJsonLd) }}
       />
       <nav aria-label="현재 위치" className="text-xs text-muted-foreground">
         <Link href="/" className="underline">
@@ -74,7 +85,7 @@ export default function AbandonmentIndexPage() {
             </p>
           }
         >
-          <AbandonmentList />
+          <AbandonmentList initialPage={initialPage} initialError={defaultQuery && !initialPage} />
         </Suspense>
       </section>
     </main>

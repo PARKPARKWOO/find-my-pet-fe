@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const FIXTURE_ORIGIN = "http://127.0.0.1:4311";
+import { APP_ORIGIN, FIXTURE_ORIGIN } from "./origins";
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 function formatContrastNodes(result: Awaited<ReturnType<AxeBuilder["analyze"]>>) {
@@ -69,7 +69,7 @@ async function abortNonLoopback(page: Page) {
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     const allowed =
-      url.hostname === "127.0.0.1" && (url.port === "4310" || url.port === "4311");
+      url.hostname === "127.0.0.1" && (url.origin === APP_ORIGIN || url.origin === FIXTURE_ORIGIN);
     if (allowed) await route.continue();
     else await route.abort("blockedbyclient");
   });
@@ -142,7 +142,7 @@ test("home text colors meet WCAG AA at desktop and mobile", async ({ page }) => 
 });
 
 test("active nearby filter remains readable", async ({ context, page }) => {
-  await context.grantPermissions(["geolocation"], { origin: "http://127.0.0.1:4310" });
+  await context.grantPermissions(["geolocation"], { origin: APP_ORIGIN });
   await context.setGeolocation({ latitude: 37.5665, longitude: 126.978 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");

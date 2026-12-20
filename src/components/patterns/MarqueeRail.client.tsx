@@ -54,7 +54,9 @@ export function MarqueeRail({ items }: MarqueeRailProps) {
   const [userPaused, setUserPaused] = useState(false);
   const paused = hovered || focusWithin || pointerDown || userPaused;
   const pausedRef = useRef(paused);
-  pausedRef.current = paused;
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");

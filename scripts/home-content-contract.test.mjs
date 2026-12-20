@@ -9,7 +9,8 @@ import ts from "typescript";
 import { loadTypeScriptModule } from "./test-utils/load-typescript-module.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const content = loadTypeScriptModule(path.join(rootDir, "src/lib/featuredGuides.ts"));
+const content = loadTypeScriptModule(path.join(rootDir, "src/content/guideCatalog.ts"));
+const { FAQ_ENTRIES } = loadTypeScriptModule(path.join(rootDir, "src/content/faq.ts"));
 const searchBar = fs.readFileSync(
   path.join(rootDir, "src/app/_components/layout/SearchBar.tsx"),
   "utf8",
@@ -188,7 +189,7 @@ const SERVER_COMPONENT_ALLOWED_MODULES = new Map([
   ],
   [
     "SituationGuide.tsx",
-    new Set(["next/link", "lucide-react", "@/lib/featuredGuides"]),
+    new Set(["next/link", "lucide-react", "@/content/guideCatalog"]),
   ],
   ["NearbyDiscovery.tsx", new Set(["next/link", "./HomeNearbyMap.client"])],
   [
@@ -505,7 +506,8 @@ test("home hero owns the exact H1 and all guide registry links remain real", () 
   assert.match(hero, /<SituationGuide/);
   assert.equal((guide.match(/<h1\b/g) ?? []).length, 0);
   assert.match(guide, /상황별 반려동물 안내/);
-  assert.match(guide, /FEATURED_GUIDES\.map/);
+  assert.match(guide, /HOME_GUIDES\.map/);
+  assert.match(guide, /<Link\s+href="\/flyer"/);
   assert.match(guide, /href=\{item\.href\}/);
   assert.match(guide, /item\.title/);
   assert.match(guide, /item\.description/);
@@ -779,33 +781,33 @@ function assertListsStayMounted(source) {
 
 test("home guidance links retain their stable destinations", () => {
   assert.deepEqual(
-    content.FEATURED_GUIDES.map(({ id, href }) => ({ id, href })),
+    content.HOME_GUIDES.map(({ id, href }) => ({ id, href })),
     [
-      { id: "lost-first-steps", href: "/guide#수색" },
+      { id: "lost-first-steps", href: "/guide/lost-dog" },
       { id: "shelter-return", href: "/faq#shelter-return" },
-      { id: "adoption-process", href: "/faq#adoption-process" },
-      { id: "missing-prevention", href: "/posts/dog-escape-while-walking" },
+      { id: "shelter-adoption", href: "/guide/shelter-adoption" },
+      { id: "dog-walk-safety", href: "/guide/dog-walk-safety" },
     ],
   );
 });
 
 test("FAQ entries retain their exact ordered stable guide anchors", () => {
   assert.deepEqual(
-    content.FAQ_ENTRIES.map(({ id }) => id),
+    FAQ_ENTRIES.map(({ id }) => id),
     [
       "shelter-check",
-      "notice-period",
-      "shelter-return",
-      "animal-registration",
+      "missing-report",
       "found-animal-report",
+      "search-radius",
+      "shelter-return",
+      "notice-period",
       "after-notice",
       "adoption-process",
-      "missing-report",
+      "animal-registration",
       "data-source",
-      "search-radius",
     ],
   );
-  assert.equal(new Set(content.FAQ_ENTRIES.map(({ id }) => id)).size, content.FAQ_ENTRIES.length);
+  assert.equal(new Set(FAQ_ENTRIES.map(({ id }) => id)).size, FAQ_ENTRIES.length);
 });
 
 test("both site search variants remain accessible native GET forms", () => {

@@ -12,7 +12,9 @@ const homeFeedPath = path.join(root, "src/lib/homeFeed.ts");
 const serverPath = path.join(root, "src/lib/homeFeed.server.ts");
 const TEST_BASE_URL = "https://api.test.invalid/api/v1";
 
-const homeFeed = () => loadTypeScriptModule(homeFeedPath);
+const homeFeed = () => loadTypeScriptModule(homeFeedPath, {
+  "./shelterId": loadTypeScriptModule(path.join(path.dirname(homeFeedPath), "shelterId.ts")),
+});
 
 const page = (contents, totalCount = contents.length, hasNextPage = false) => ({
   contents,
@@ -61,6 +63,10 @@ const abandoned = (overrides = {}) => ({
   ...overrides,
 });
 
+const publicLost = data => ({...data, contents: data.contents.map(({author, ...card}) => card)});
+const publicShelter = data => ({...data, contents: data.contents.map(({desertionNo, popfile, kindCd, sexCd, age, weight, happenPlace, happenDt, careNm, noticeClosed}) =>
+  ({desertionNo, popfile, kindCd, sexCd, age, weight, happenPlace, happenDt, careNm, noticeClosed}))});
+
 const snapshot = (lostContents = [], abandonmentContents = []) => ({
   lost: { status: "success", data: page(lostContents) },
   abandonment: { status: "success", data: page(abandonmentContents) },
@@ -86,6 +92,13 @@ function loadServerModule(fetchImpl, e2e = false) {
   const controlledRequire = (specifier) => {
     if (specifier === "server-only") return {};
     if (specifier === "@/app/constant/api") return { BASE_URL: TEST_BASE_URL };
+    if (specifier === "next/cache") return {
+      unstable_cache(read, keys, opts) {
+        assert.equal(opts.revalidate, 1800);
+        assert.ok(keys.includes(TEST_BASE_URL));
+        return read;
+      },
+    };
     if (specifier === "./homeFeed") return homeFeed();
     throw new Error(`Unexpected server dependency: ${specifier}`);
   };
@@ -469,19 +482,24 @@ test("server executes both exact public requests and maps successful envelopes",
     successfulResponse(abandonmentData),
   ]);
 
-  assert.deepEqual(calls, [
+  assert.deepEqual(calls.map(({ url, options: {signal, redirect, credentials, ...options} }) => {
+    assert.ok(signal instanceof AbortSignal);
+    assert.equal(redirect, "error");
+    assert.equal(credentials, "omit");
+    return { url, options };
+  }), [
     {
       url: `${TEST_BASE_URL}/posts?pageSize=5&pageOffset=0&orderBy=CREATED_AT_DESC`,
-      options: { next: { revalidate: 30 } },
+      options: { cache: "no-store" },
     },
     {
       url: `${TEST_BASE_URL}/abandoned-animals?pageNo=1&numOfRows=20&noticeStatus=OPEN`,
-      options: { next: { revalidate: 1800 } },
+      options: { cache: "no-store" },
     },
   ]);
   assert.deepEqual(result, {
-    lost: { status: "success", data: lostData },
-    abandonment: { status: "success", data: abandonmentData },
+    lost: { status: "success", data: publicLost(lostData) },
+    abandonment: { status: "success", data: publicShelter(abandonmentData) },
   });
 });
 
@@ -492,7 +510,7 @@ test("server uses only no-store options for both E2E requests", async () => {
   );
 
   assert.deepEqual(
-    calls.map(({ options }) => options),
+    calls.map(({ options: {cache} }) => ({cache})),
     [{ cache: "no-store" }, { cache: "no-store" }],
   );
 });
@@ -506,7 +524,7 @@ test("server rejects non-2xx responses without erasing the successful source", a
 
   assert.deepEqual(result, {
     lost: { status: "error" },
-    abandonment: { status: "success", data: abandonmentData },
+    abandonment: { status: "success", data: publicShelter(abandonmentData) },
   });
 });
 
@@ -519,7 +537,7 @@ test("server rejects malformed 200 envelopes without erasing the successful sour
 
   assert.deepEqual(result, {
     lost: { status: "error" },
-    abandonment: { status: "success", data: abandonmentData },
+    abandonment: { status: "success", data: publicShelter(abandonmentData) },
   });
 });
 
@@ -531,7 +549,7 @@ test("server preserves lost data when the shelter request fails", async () => {
   ]);
 
   assert.deepEqual(result, {
-    lost: { status: "success", data: lostData },
+    lost: { status: "success", data: publicLost(lostData) },
     abandonment: { status: "error" },
   });
 });
@@ -548,17 +566,24 @@ test("server maps both request failures independently", async () => {
   });
 });
 
-test("server fetch layer has a public cache-only contract with isolated failures", () => {
+test("server sends no credentials and validates each public list before rendering", async () => {
   const source = fs.readFileSync(serverPath, "utf8");
-
   assert.match(source, /^import\s+["']server-only["'];/);
-  assert.match(source, /import\s*\{\s*BASE_URL\s*\}\s*from\s*["']@\/app\/constant\/api["']/);
-  assert.match(source, /\$\{BASE_URL\}\/posts\?pageSize=5&pageOffset=0&orderBy=CREATED_AT_DESC/);
-  assert.match(source, /\$\{BASE_URL\}\/abandoned-animals\?pageNo=1&numOfRows=20&noticeStatus=OPEN/);
-  assert.match(source, /Promise\.allSettled/);
-  assert.match(source, /process\.env\.FMP_E2E\s*===\s*["']1["']\s*\?\s*\{\s*cache:\s*["']no-store["']\s*\}/);
-  assert.match(source, /fetchPublicPage<LostPetSummary>[\s\S]*?\n\s*30,/);
-  assert.match(source, /fetchPublicPage<AbandonedAnimalSummary>[\s\S]*?\n\s*1800,/);
-  assert.match(source, /parsePagePayload/);
   assert.doesNotMatch(source, /apiClient|cookies\s*\(|Authorization|console\.(?:log|error|warn)/);
+  const {getAbandonmentFirstPage, getLostFirstPage} = loadServerModule(async url =>
+    successfulResponse(page([url.includes("abandoned") ? abandoned({ careTel: "SENTINEL" }) : lost({author: "SENTINEL"})]))
+  );
+  for (const read of [getAbandonmentFirstPage, getLostFirstPage]) {
+    const result = await read();
+    assert.equal(result.status, "success");
+    assert.equal(result.data.contents.length, 1);
+    assert.doesNotMatch(JSON.stringify(result), /SENTINEL/);
+  }
+});
+
+test("invalid or CLOSED records never make it into an OPEN first page", async () => {
+  for (const row of [null, abandoned({desertionNo: ".."}), abandoned({noticeClosed: null}), abandoned({noticeClosed: true})]) {
+    const {getAbandonmentFirstPage} = loadServerModule(async () => successfulResponse(page([row])));
+    assert.deepEqual(await getAbandonmentFirstPage(), {status:"error"});
+  }
 });

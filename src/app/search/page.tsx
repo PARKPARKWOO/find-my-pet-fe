@@ -7,6 +7,8 @@ import { formatKindLabel } from "@/lib/animalType";
 
 const SITE_DOMAIN = "https://findmypet.platformholder.site";
 
+type SearchType = "ALL" | "LOST" | "ABANDONED";
+
 interface SearchItem {
   type: "LOST" | "ABANDONED";
   id: string;
@@ -34,27 +36,43 @@ interface SearchResponse {
   hasNextPage: boolean;
 }
 
-async function search(q: string, pageNo: number, type: string): Promise<SearchResponse | null> {
+function normalizeSearchType(value: string | undefined): SearchType {
+  const normalized = value?.trim().toUpperCase();
+  return normalized === "LOST" || normalized === "ABANDONED" ? normalized : "ALL";
+}
+
+async function search(q: string, pageNo: number, type: SearchType): Promise<SearchResponse | null> {
   if (!q.trim()) return null;
   try {
     const res = await fetch(
       `${BASE_URL}/search?q=${encodeURIComponent(q)}&pageNo=${pageNo}&numOfRows=20&type=${type}`,
-      { next: { revalidate: 30 } },
+      { cache: "no-store", signal: AbortSignal.timeout(8000), redirect: "error" },
     );
     if (!res.ok) return null;
     const json = await res.json();
-    return json?.data ?? null;
+    if (json?.success === false || !Array.isArray(json?.data?.items)) return null;
+    const data: SearchResponse = json.data;
+    const items = data.items.flatMap((item) => {
+      if (typeof item?.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(item.id)) return [];
+      const base = item.type === "LOST" ? "/lost/" : item.type === "ABANDONED" ? "/abandonment/" : null;
+      return base ? [{ ...item, link: base + encodeURIComponent(item.id) }] : [];
+    });
+    return { ...data, items };
   } catch {
     return null;
   }
 }
 
-export async function generateMetadata({
-  searchParams,
-}: {
-  searchParams: { q?: string };
-}): Promise<Metadata> {
-  const q = (searchParams.q ?? "").trim();
+type SearchProps = {
+  searchParams: Promise<Partial<Record<"q" | "page" | "type", string | string[]>>>;
+};
+
+function first(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export async function generateMetadata({ searchParams }: SearchProps): Promise<Metadata> {
+  const q = first((await searchParams).q)?.trim() ?? "";
   return {
     // 검색 결과 페이지는 인덱스 안 함 (일반적 SEO 권고).
     robots: { index: false, follow: true },
@@ -66,14 +84,12 @@ export async function generateMetadata({
   };
 }
 
-export default async function SearchPage({
-  searchParams,
-}: {
-  searchParams: { q?: string; page?: string; type?: string };
-}) {
-  const q = (searchParams.q ?? "").trim();
-  const pageNo = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
-  const type = (searchParams.type ?? "ALL").toUpperCase();
+export default async function SearchPage({ searchParams }: SearchProps) {
+  const query = await searchParams;
+  const q = first(query.q)?.trim() ?? "";
+  const requestedPage = Number(first(query.page));
+  const pageNo = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const type = normalizeSearchType(first(query.type));
   const data = q ? await search(q, pageNo, type) : null;
 
   return (
@@ -122,7 +138,8 @@ export default async function SearchPage({
                         <Image
                           src={item.thumbnail}
                           alt={item.title}
-                          layout="fill"
+                          fill
+                          sizes="80px"
                           className="rounded object-cover"
                         />
                       ) : (

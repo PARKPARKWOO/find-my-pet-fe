@@ -1,10 +1,8 @@
 'use client'
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
-import { format } from "date-fns";
-import { Calendar as CalendarIcon } from "lucide-react";
+import { useForm, useWatch } from "react-hook-form";
+import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import {
   Form,
@@ -24,59 +22,23 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { TimePicker } from "@/components/ui/TimePicker";
-import { cn } from "@/lib/utils";
-import { Calendar } from "@/components/ui/calendar";
 import CoordinatePicker from "@/app/_components/lost/CoordinatePicker";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { formatTimeToISOString } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
 import LocalStorage from "@/lib/localStorage";
 import BreedSelect from "@/app/_components/BreedSelect";
-import type { AnimalType } from "@/types/breed";
 import { ANIMAL_TYPE_LABEL, ANIMAL_TYPES } from "@/lib/animalType";
-
-const formSchema = z.object({
-  title: z.string()
-    .min(2, { message: "제목을 입력해 주세요." })
-    .nonempty({ message: "제목은 필수 입력 항목입니다." }),
-  
-  phoneNum: z.string()
-    .regex(/^010\d{8}$/, { message: "올바른 핸드폰 번호를 입력해 주세요." }),
-
-  gratuity: z.string()
-    .nonempty({ message: "사례금 없을 시 0을 입력해 주세요." }),
-
-  gender: z.enum(['male', 'female']),
-  description: z.string()
-    .min(1, { message: "상세 설명을 입력해 주세요." })
-    .nonempty({ message: "상세 설명은 필수 입력 항목입니다." }),
-
-  place: z.string()
-    .nonempty({ message: "장소를 입력해 주세요." }),
-
-  images: z.any(),
-  time: z.date({
-    required_error: "시간을 입력해 주세요.",
-    invalid_type_error: "올바른 날짜 형식을 입력해 주세요."
-  }).refine((date) => date < new Date(), {
-    message: "시간은 현재보다 이전이어야 합니다.",
-  }),
-  chatURL: z.any(),
-  customNickname: z.any(),
-  missingAnimalStatus: z.any(),
-  animalType: z.enum(["DOG", "CAT", "OTHER"]).default("DOG"),
-  breedId: z.string().nullable().optional(),
-  lat: z.number({ required_error: "지도에서 실종 위치를 선택해 주세요." }),
-  lng: z.number({ required_error: "지도에서 실종 위치를 선택해 주세요." }),
-});
+import {
+  appendImages,
+  attachImagePreview,
+  createImageFormData,
+  parseLocalTime,
+  registerFormSchema as formSchema,
+  removeImage,
+} from "@/app/_components/lost/lostFormSchema";
 
 export default function LostPetRegister() {
   const router = useRouter()
@@ -86,47 +48,19 @@ export default function LostPetRegister() {
     defaultValues: { title: "", animalType: "DOG", breedId: null },
   });
   const [gratuity, setGratuity] = useState<"reward"|"negotiable"|"none">("none");
-  const watchValues = form.watch(); // 입력 값 모니터링
-  const [imagePreviews, setImagePreviews] = useState<string[]>([]); // 이미지 미리보기 상태
-  const [error, setError] = useState<string | null>(null); // 에러 메시지 상태
-
-  const handleImagesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-
-    if (files) {
-      const newFiles = Array.from(files);
-
-      if (imagePreviews.length + newFiles.length > 3) {
-        setError("최대 3개의 이미지만 업로드할 수 있습니다."); // 에러 메시지 설정
-        return;
-      }
-
-      const newPreviews = newFiles.map((file) => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        return new Promise<string>((resolve) => {
-          reader.onloadend = () => resolve(reader.result as string);
-        });
-      });
-
-      Promise.all(newPreviews).then((previews) => {
-        setImagePreviews((prev) => [...prev, ...previews]); // 기존 이미지에 추가
-        setError(null); // 에러 메시지 초기화
-      });
-    }
-  };
-
-  const handleImageRemove = (index: number) => {
-    setImagePreviews((prev) => prev.filter((_, i) => i !== index));
-  };
+  const { setValue } = form;
+  const [animalType, lat, lng, place] = useWatch({
+    control: form.control,
+    name: ["animalType", "lat", "lng", "place"],
+  });
+  const onCoordinateChange = useCallback((latitude: number, longitude: number) => {
+    setValue("lat", latitude, { shouldValidate: true });
+    setValue("lng", longitude, { shouldValidate: true });
+  }, [setValue]);
+  const [error, setError] = useState<string | null>(null);
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
-    const formData = new FormData();
-    if (values.images) {
-      (Array.from(values.images) as File[]).forEach((file: File) => {
-        formData.append('image', file); // images 필드로 파일 배열 전송
-      });
-    }
+    const formData = createImageFormData(values.images);
 
     const queryParams = new URLSearchParams({
       title: values.title,
@@ -207,7 +141,7 @@ export default function LostPetRegister() {
                           }`}
                           onClick={() => {
                             field.onChange(t);
-                            form.setValue("breedId", null);
+                            setValue("breedId", null);
                           }}
                         >
                           {ANIMAL_TYPE_LABEL[t]}
@@ -231,7 +165,7 @@ export default function LostPetRegister() {
                   </FormLabel>
                   <FormControl>
                     <BreedSelect
-                      animalType={(form.watch("animalType") as AnimalType) ?? "DOG"}
+                      animalType={animalType ?? "DOG"}
                       value={field.value ?? null}
                       onChange={(id) => field.onChange(id)}
                     />
@@ -248,7 +182,7 @@ export default function LostPetRegister() {
                 <FormItem>
                   <FormLabel>닉네임</FormLabel>
                   <FormControl>
-                    <Input placeholder="닉네임을 입력해주세요." {...field} />
+                    <Input placeholder="닉네임을 입력해주세요." {...field} value={field.value ?? ""} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -305,7 +239,6 @@ export default function LostPetRegister() {
                             type="number"
                             placeholder="사례금 입력 (만원)"
                             {...field}
-                            onChange={(e) => field.onChange(String(e.target.value))} // 입력값을 숫자로 변환하여 저장
                           />
                         )}
                     </div>
@@ -344,40 +277,20 @@ export default function LostPetRegister() {
                 control={form.control}
                 name="time"
                 render={({ field }) => (
-                  <FormItem className="flex flex-col gap-2">
+                  <FormItem className="flex min-w-0 flex-col gap-2">
                     <FormLabel className="text-left">실종 시간</FormLabel>
-                    <Popover>
-                      <FormControl>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            className={cn(
-                              "justify-start text-left font-normal",
-                              !field.value && "text-muted-foreground"
-                            )}
-                          >
-                            <CalendarIcon className="mr-2 h-4 w-4" />
-                            {field.value
-                              ? format(field.value, "PPP HH:mm:ss")
-                              : "Pick a date"}
-                          </Button>
-                        </PopoverTrigger>
-                      </FormControl>
-                      <PopoverContent className="w-auto p-0">
-                        <Calendar
-                          mode="single"
-                          selected={field.value}
-                          onSelect={field.onChange}
-                          initialFocus
-                        />
-                        <div className="p-3 border-t border-border">
-                          <TimePicker
-                            setDate={field.onChange}
-                            date={field.value}
-                          />
-                        </div>
-                      </PopoverContent>
-                    </Popover>
+                    <FormControl>
+                      <Input
+                        type="datetime-local"
+                        step={1}
+                        className="min-w-0"
+                        name={field.name}
+                        ref={field.ref}
+                        onBlur={field.onBlur}
+                        onChange={(event) => field.onChange(parseLocalTime(event.currentTarget.value))}
+                      />
+                    </FormControl>
+                    <FormMessage />
                   </FormItem>
                 )}
               />
@@ -437,15 +350,12 @@ export default function LostPetRegister() {
                   <FormControl>
                     <CoordinatePicker
                       value={
-                        typeof watchValues.lat === "number" && typeof watchValues.lng === "number"
-                          ? { lat: watchValues.lat, lng: watchValues.lng }
+                        typeof lat === "number" && typeof lng === "number"
+                          ? { lat, lng }
                           : null
                       }
-                      onChange={(lat, lng) => {
-                        form.setValue("lat", lat, { shouldValidate: true });
-                        form.setValue("lng", lng, { shouldValidate: true });
-                      }}
-                      address={watchValues.place}
+                      onChange={onCoordinateChange}
+                      address={place}
                     />
                   </FormControl>
                   <FormMessage />
@@ -478,7 +388,7 @@ export default function LostPetRegister() {
                   <FormItem>
                     <FormLabel>오픈채팅 URL</FormLabel>
                     <FormControl>
-                      <Input placeholder="오픈채팅 URL을 입력해 주세요." {...field} />
+                      <Input placeholder="오픈채팅 URL을 입력해 주세요." {...field} value={field.value ?? ""} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -503,26 +413,47 @@ export default function LostPetRegister() {
                   </div>
                   <FormControl>
                     <Input
-                      id="pictures"
                       type="file"
                       accept="image/*"
                       multiple
-                      onChange={(e) => {
-                        field.onChange(e.target.files);
-                        handleImagesChange(e);
+                      name={field.name}
+                      ref={field.ref}
+                      disabled={form.formState.isSubmitting}
+                      onChange={(event) => {
+                        const files = Array.from(event.currentTarget.files ?? []);
+                        event.currentTarget.value = "";
+                        if (!files.length) return;
+                        const next = appendImages(form.getValues("images"), files);
+                        if (!next) {
+                          setError("최대 3장까지 등록할 수 있어요. 이번에 선택한 사진은 추가하지 않았어요.");
+                          return;
+                        }
+                        field.onChange(next);
+                        setError(null);
                       }}
                     />
                   </FormControl>
-                  {error && <p className="text-action-destructive">{error}</p>}
+                  {error && <p role="alert" className="text-action-destructive">{error}</p>}
                   <div className="grid grid-cols-3 gap-4 mt-4">
-                    {imagePreviews.map((src, index) => (
-                      <img
+                    {field.value?.map((file, index) => (
+                      <button
                         key={index}
-                        src={src}
-                        alt={`미리보기 ${index + 1}`}
-                        className="w-full h-auto cursor-pointer"
-                        onClick={() => handleImageRemove(index)} // 클릭 시 삭제
-                      />
+                        type="button"
+                        aria-label={`사진 ${index + 1} 삭제`}
+                        disabled={form.formState.isSubmitting}
+                        onClick={() => {
+                          field.onChange(removeImage(form.getValues("images"), index));
+                          setError(null);
+                        }}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element -- 브라우저에만 있는 파일 미리보기 */}
+                        <img
+                          ref={(element) => element ? attachImagePreview(element, file) : undefined}
+                          alt={`미리보기 ${index + 1}`}
+                          className="w-full h-auto"
+                        />
+                        삭제
+                      </button>
                     ))}
                   </div>
                   <FormMessage />
@@ -531,7 +462,7 @@ export default function LostPetRegister() {
             />
 
             <div className="w-full flex justify-end">
-              <Button type="submit" size="lg" variant="default">
+              <Button type="submit" size="lg" variant="default" disabled={form.formState.isSubmitting}>
                 등록하기
               </Button>
             </div>

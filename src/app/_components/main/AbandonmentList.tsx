@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AbandonmentCard from "../AbandonmentCard";
 import { PetListSkeleton } from "../skeleton/PetListSkeleton";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import AbandonmentPagination from "../AbandonmentPagination";
 import apiClient from "@/lib/api";
 import useIsLoginStore from "@/store/loginStore";
@@ -29,6 +29,7 @@ import {
 } from "@/lib/homeSeed";
 import {
   getAbandonmentRequestKey,
+  parseAbandonmentPage,
   HOME_ABANDONMENT_REQUEST_KEY,
   type AbandonedAnimalSummary,
   type HomeListSeed,
@@ -55,6 +56,7 @@ const NOTICE_STATUSES: NoticeStatusFilter[] = ["OPEN", "CLOSED", "ALL"];
 
 export interface AbandonmentListProps {
   initialPage?: HomeListSeed<AbandonedAnimalSummary>;
+  initialError?: boolean;
 }
 
 function parsePage(raw: string | null): number {
@@ -62,8 +64,7 @@ function parsePage(raw: string | null): number {
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
 }
 
-export default function AbandonmentList({ initialPage }: AbandonmentListProps) {
-  const router = useRouter();
+export default function AbandonmentList({ initialPage, initialError = false }: AbandonmentListProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -88,27 +89,24 @@ export default function AbandonmentList({ initialPage }: AbandonmentListProps) {
     currentPage,
     pageSize: PAGE_SIZE,
   });
-  const initialSeedValidatedRef = useRef(false);
-  const initialSeedRef = useRef<HomeListSeed<AbandonedAnimalSummary> | undefined>(undefined);
-  if (!initialSeedValidatedRef.current) {
-    initialSeedRef.current = validateHomeListSeed(initialPage, {
+  const [initialSeed] = useState(() =>
+    validateHomeListSeed(initialPage, {
       isCanonicalRequest: isCanonicalPageQuery(rawPage, currentPage),
       expectedRequestKey: HOME_ABANDONMENT_REQUEST_KEY,
       currentRequestKey,
-    });
-    initialSeedValidatedRef.current = true;
-  }
+    }),
+  );
   const seedGateRef = useRef<HomeSeedGateState>({
-    seededRequestKey: initialSeedRef.current?.requestKey ?? null,
+    seededRequestKey: initialError ? HOME_ABANDONMENT_REQUEST_KEY : initialSeed?.requestKey ?? null,
     previousRequestKey: HOME_ABANDONMENT_REQUEST_KEY,
   });
 
   const [abandonmentPetList, setAbandonmentPetList] = useState(
-    () => initialSeedRef.current?.data.contents ?? [],
+    () => initialSeed?.data.contents ?? [],
   );
-  const [totalCount, setTotalCount] = useState(() => initialSeedRef.current?.data.totalCount ?? 0);
-  const [isLoading, setIsLoading] = useState(() => !initialSeedRef.current);
-  const [loadError, setLoadError] = useState(false);
+  const [totalCount, setTotalCount] = useState(() => initialSeed?.data.totalCount ?? 0);
+  const [isLoading, setIsLoading] = useState(() => !initialError && !initialSeed);
+  const [loadError, setLoadError] = useState(initialError);
   const [reloadToken, setReloadToken] = useState(0);
   const [sidoList, setSidoList] = useState<RegionItem[]>([]);
   const [sigunguList, setSigunguList] = useState<RegionItem[]>([]);
@@ -134,9 +132,9 @@ export default function AbandonmentList({ initialPage }: AbandonmentListProps) {
         else next.set(queryKey, value);
       }
       const qs = next.toString();
-      router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      window.history.pushState(null, "", qs ? `${pathname}?${qs}` : pathname);
     },
-    [pathname, router, searchParams],
+    [pathname, searchParams],
   );
 
   /** 필터를 건드리면 항상 1페이지로. 3페이지를 보던 중 필터를 바꿔 빈 화면이 뜨는 걸 막는다. */
@@ -153,9 +151,9 @@ export default function AbandonmentList({ initialPage }: AbandonmentListProps) {
       if (page <= 1) next.delete(QUERY_KEY.page);
       else next.set(QUERY_KEY.page, String(page));
       const qs = next.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
     },
-    [pathname, router, searchParams],
+    [pathname, searchParams],
   );
 
   const reloadSubscriptions = () => {
@@ -268,18 +266,17 @@ export default function AbandonmentList({ initialPage }: AbandonmentListProps) {
         });
         if (controller.signal.aborted) return;
         // 응답: { data: { contents: [...], hasNextPage, totalCount } }
-        const nextTotalCount = data?.data?.totalCount ?? 0;
+        const {contents, totalCount: nextTotalCount} = parseAbandonmentPage(data);
         const normalizedPage = clampPageToTotal(currentPage, nextTotalCount, PAGE_SIZE);
         if (normalizedPage !== currentPage) {
           keepLoadingForRedirect = true;
           replacePage(normalizedPage);
           return;
         }
-        setAbandonmentPetList(data?.data?.contents ?? []);
+        setAbandonmentPetList(contents);
         setTotalCount(nextTotalCount);
-      } catch (e) {
+      } catch {
         if (controller.signal.aborted) return;
-        console.error("구조동물 조회 실패", e);
         setAbandonmentPetList([]);
         setTotalCount(0);
         setLoadError(true);
@@ -442,7 +439,7 @@ export default function AbandonmentList({ initialPage }: AbandonmentListProps) {
           abandonmentPetList.map((pet) => (
             <Link
               key={pet.desertionNo}
-              href={`/abandonment/${pet.desertionNo}`}
+              href={`/abandonment/${encodeURIComponent(pet.desertionNo)}`}
               className="block h-full"
             >
               <AbandonmentCard {...pet} />

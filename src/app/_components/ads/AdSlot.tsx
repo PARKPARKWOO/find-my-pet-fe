@@ -37,7 +37,6 @@ export default function AdSlot({
     if (!clientId || !slot) return;
     if (typeof window === "undefined") return;
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const queue: unknown[] = ((window as any).adsbygoogle = (window as any).adsbygoogle || []);
       queue.push({});
     } catch {

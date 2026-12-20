@@ -56,10 +56,23 @@ export default function LostDetail({ params }: { params: { id: string } }) {
   const {toast} = useToast()
   const [post, setPost] = useState<ILost>()
   const setEditLostPetInfo = useLostPet((state) => state.setLostPetInfo)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
-      const getPosts = async () => await apiClient.get(`/post/${params.id}`).then((res) => {setPost(res.data.data); setEditLostPetInfo(res.data.data)})
-      getPosts()
-  }, [])
+    const controller = new AbortController()
+    const signal = controller.signal
+    apiClient.get(`/post/${params.id}`, { signal }).then(({ data }) => {
+      if (signal.aborted) return
+      if (!data?.data) {
+        setFailed(true)
+        return
+      }
+      setPost(data.data)
+      setEditLostPetInfo(data.data)
+    }).catch(() => {
+      if (!signal.aborted) setFailed(true)
+    })
+    return () => controller.abort()
+  }, [params.id, setEditLostPetInfo])
 
   const removePost = async (id:string) => {
     await apiClient.delete(`/post/${id}`)
@@ -70,6 +83,12 @@ export default function LostDetail({ params }: { params: { id: string } }) {
     router.push('/')
   }
 
+  if (failed) return (
+    <div role="status" className="px-4 py-12 text-center">
+      <p>실종 소식을 불러오지 못했어요.</p>
+      <Button className="mt-4" onClick={() => window.location.reload()}>다시 시도</Button>
+    </div>
+  )
   if(!post) return <DetailSkeleton/>
   return (
     <div className="w-full h-full mb-[100px]">

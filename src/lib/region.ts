@@ -1,3 +1,5 @@
+import { unstable_cache } from "next/cache";
+import { z } from "zod";
 import { BASE_URL } from "@/app/constant/api";
 
 /**
@@ -35,34 +37,83 @@ export interface AbandonedPage {
 }
 
 const REGION_REVALIDATE = 86_400; // 시도/시군구 목록은 사실상 불변 — 1일
-const LIST_REVALIDATE = 1_800; // 공고 목록 30분 (백엔드 sync 1시간 주기)
+const LIST_REVALIDATE = 1_800;
 
-export async function fetchSidoList(): Promise<RegionItem[]> {
-  try {
-    const res = await fetch(`${BASE_URL}/abandoned-animals/sido`, {
-      next: { revalidate: REGION_REVALIDATE },
-    });
-    if (!res.ok) return [];
-    const json = await res.json();
-    return (json?.data as RegionItem[]) ?? [];
-  } catch {
-    return [];
-  }
+const regionSchema = z.object({
+  orgCd: z.string().trim().min(1).nullable(),
+  orgdownNm: z.string().trim().regex(/^[가-힣A-Za-z0-9 ·-]+$/).nullable(),
+  uprCd: z.string().nullable(),
+});
+
+const text = z.string().nullable();
+const noticeSchema = z.object({
+  desertionNo: z.string().trim().regex(/^[A-Za-z0-9_-]+$/),
+  kindCd: text,
+  popfile: text,
+  sexCd: text,
+  age: text,
+  happenPlace: text,
+  happenDt: text,
+  careNm: text,
+  careTel: text,
+  careAddr: text,
+  processState: text,
+  noticeEdt: text.optional(),
+  effectiveNoticeEdt: text.optional(),
+  noticeClosed: z.literal(false),
+});
+
+const pageSchema = z.object({
+  contents: z.array(noticeSchema),
+  totalCount: z.number().int().nonnegative().safe(),
+  hasNextPage: z.boolean(),
+}).refine(({ contents, totalCount, hasNextPage }) =>
+  (contents.length === 0) === (totalCount === 0) &&
+  totalCount >= contents.length && hasNextPage === (totalCount > contents.length),
+);
+
+// Cache successful, validated data only. An error envelope can also have HTTP 200.
+async function readRegionData(path: string): Promise<unknown> {
+  const response = await fetch(`${BASE_URL}/abandoned-animals${path}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!response.ok) throw new Error("Regional data unavailable");
+  const body = await response.json();
+  if (body?.success !== true) throw new Error("Invalid regional response");
+  return body.data;
 }
 
-export async function fetchSigunguList(uprCd: string): Promise<RegionItem[]> {
-  try {
-    const res = await fetch(
-      `${BASE_URL}/abandoned-animals/sigungu?uprCd=${encodeURIComponent(uprCd)}`,
-      { next: { revalidate: REGION_REVALIDATE } },
+const lookup = unstable_cache(
+  async (uprCd?: string): Promise<RegionItem[]> => {
+    const path = uprCd ? `/sigungu?uprCd=${encodeURIComponent(uprCd)}` : "/sido";
+    const rows = z.array(regionSchema).parse(await readRegionData(path));
+    // The public lookup may omit a district code or name. Neither row is linkable.
+    const regions = rows.filter((row): row is RegionItem =>
+      !!row.orgCd && !!row.orgdownNm && !/^(null|undefined)$/i.test(row.orgdownNm),
     );
-    if (!res.ok) return [];
-    const json = await res.json();
-    return (json?.data as RegionItem[]) ?? [];
-  } catch {
-    return [];
-  }
+    if (!regions.length || (uprCd && regions.some((row) => row.uprCd !== null && row.uprCd !== uprCd))) {
+      throw new Error("Incomplete regional lookup");
+    }
+    return regions;
+  },
+  ["fmp-region-lookup", BASE_URL],
+  { revalidate: REGION_REVALIDATE },
+);
+
+export function fetchSidoList(): Promise<RegionItem[]> {
+  return lookup();
 }
+
+export function fetchSigunguList(uprCd: string): Promise<RegionItem[]> {
+  return lookup(uprCd);
+}
+
+const fetchNotices = unstable_cache(
+  async (query: string) => pageSchema.parse(await readRegionData(`?${query}`)),
+  ["fmp-region-notices", BASE_URL],
+  { revalidate: LIST_REVALIDATE },
+);
 
 /** 한글 시도명 → 코드. Next dynamic param 은 percent-encoding 상태로 올 수 있어 호출측에서 decode 해 넘긴다. */
 export async function resolveSido(sidoName: string): Promise<RegionItem | null> {
@@ -90,20 +141,7 @@ export async function fetchAbandonedByRegion(params: {
     noticeStatus: "OPEN",
   });
   if (params.orgCd) q.set("orgCd", params.orgCd);
-  try {
-    const res = await fetch(`${BASE_URL}/abandoned-animals?${q}`, {
-      next: { revalidate: LIST_REVALIDATE },
-    });
-    if (!res.ok) return { contents: [], totalCount: 0, hasNextPage: false };
-    const json = await res.json();
-    return {
-      contents: (json?.data?.contents as AbandonedSummary[]) ?? [],
-      totalCount: json?.data?.totalCount ?? 0,
-      hasNextPage: json?.data?.hasNextPage ?? false,
-    };
-  } catch {
-    return { contents: [], totalCount: 0, hasNextPage: false };
-  }
+  return fetchNotices(q.toString());
 }
 
 export const SITE_DOMAIN = "https://findmypet.platformholder.site";

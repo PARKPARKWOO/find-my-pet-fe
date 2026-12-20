@@ -21,7 +21,9 @@ Allow: /
 Disallow: /profile
 Disallow: /notifications
 Disallow: /auth/
+# /register는 크롤러가 페이지의 noindex,nofollow를 읽도록 허용한다.
 Disallow: /edit/
+Disallow: /leaflet
 Disallow: /search
 
 Host: https://findmypet.platformholder.site

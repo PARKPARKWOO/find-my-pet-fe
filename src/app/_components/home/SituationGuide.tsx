@@ -1,19 +1,25 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 
-import { FEATURED_GUIDES } from "@/lib/featuredGuides";
+import { HOME_GUIDES } from "@/content/guideCatalog";
 
 export function SituationGuide() {
   return (
     <section aria-labelledby="situation-guide-title" className="rounded-3xl bg-surface-canvas p-6 sm:p-8">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="situation-guide-title" className="text-xl font-bold tracking-tight text-content-primary sm:text-2xl">
           상황별 반려동물 안내
         </h2>
-        <p className="text-sm text-content-muted">필요한 순간에 바로 찾아볼 수 있게 정리했어요.</p>
+        <Link
+          href="/flyer"
+          className="inline-flex min-h-11 items-center gap-1 rounded-full bg-forest px-4 text-sm font-semibold text-content-inverse hover:bg-forest-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action-primary focus-visible:ring-offset-2"
+        >
+          가입 없이 실종 전단지 만들기
+          <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+        </Link>
       </div>
       <ul className="mt-6 grid gap-3 sm:grid-cols-2">
-        {FEATURED_GUIDES.map((item) => (
+        {HOME_GUIDES.map((item) => (
           <li key={item.id}>
             <Link
               href={item.href}

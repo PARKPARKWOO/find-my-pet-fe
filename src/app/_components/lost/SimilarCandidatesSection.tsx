@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import apiClient from "@/lib/api";
 import { formatKindLabel } from "@/lib/animalType";
@@ -86,7 +87,7 @@ function CandidateCard({ c }: { c: MatchCandidate }) {
         참고용
       </span>
       {c.photoUrl && (
-        <img
+        <Image width={400} height={160} unoptimized
           src={c.photoUrl}
           alt={formatKindLabel(c.kindCd) ?? "구조동물"}
           className="w-full h-40 object-cover rounded"

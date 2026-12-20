@@ -28,25 +28,21 @@ const ADSENSE_FEED_SLOT = process.env.NEXT_PUBLIC_ADSENSE_SLOT_FEED;
 
 export interface LostListProps {
   initialPage?: HomeListSeed<LostPetSummary>;
+  initialError?: boolean;
 }
 
-export default function LostList({ initialPage }: LostListProps) {
-  const initialSeedValidatedRef = useRef(false);
-  const initialSeedRef = useRef<HomeListSeed<LostPetSummary> | undefined>(undefined);
-  if (!initialSeedValidatedRef.current) {
-    initialSeedRef.current =
-      initialPage?.requestKey === HOME_LOST_REQUEST_KEY ? initialPage : undefined;
-    initialSeedValidatedRef.current = true;
-  }
-
+export default function LostList({ initialPage, initialError = false }: LostListProps) {
+  const [initialSeed] = useState(() =>
+    initialPage?.requestKey === HOME_LOST_REQUEST_KEY ? initialPage : undefined,
+  );
   const seedGateRef = useRef<HomeSeedGateState>({
-    seededRequestKey: initialSeedRef.current?.requestKey ?? null,
+    seededRequestKey: initialError ? HOME_LOST_REQUEST_KEY : initialSeed?.requestKey ?? null,
     previousRequestKey: HOME_LOST_REQUEST_KEY,
   });
-  const [lostPetList, setLostPetList] = useState(() => initialSeedRef.current?.data.contents ?? []);
-  const [totalCount, setTotalCount] = useState(() => initialSeedRef.current?.data.totalCount ?? 0);
-  const [isLoading, setIsLoading] = useState(() => !initialSeedRef.current);
-  const [loadError, setLoadError] = useState(false);
+  const [lostPetList, setLostPetList] = useState(() => initialSeed?.data.contents ?? []);
+  const [totalCount, setTotalCount] = useState(() => initialSeed?.data.totalCount ?? 0);
+  const [isLoading, setIsLoading] = useState(() => !initialError && !initialSeed);
+  const [loadError, setLoadError] = useState(initialError);
   const [reloadToken, setReloadToken] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [nearby, setNearby] = useState<NearbySetting>({ enabled: false });

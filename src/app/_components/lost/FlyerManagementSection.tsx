@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Map, MapMarker, CustomOverlayMap } from "react-kakao-maps-sdk";
 import apiClient from "@/lib/api";
 
@@ -33,20 +33,20 @@ export default function FlyerManagementSection({
   const [openNoteForm, setOpenNoteForm] = useState(false);
   const [pendingPos, setPendingPos] = useState<{ lat: number; lng: number } | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const res = await apiClient.get(`/post/${postId}/flyers`);
       setFlyers(res.data?.data ?? []);
-    } catch (e) {
-      console.error(e);
+    } catch {
+      setError("전단지 목록을 불러오지 못했습니다.");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [postId]);
 
   useEffect(() => {
-    load();
-  }, [postId]);
+    void load();
+  }, [load]);
 
   const collectedCount = flyers.filter((f) => f.status === "COLLECTED").length;
 
@@ -78,8 +78,7 @@ export default function FlyerManagementSection({
       setPendingPos(null);
       setNote("");
       await load();
-    } catch (e) {
-      console.error(e);
+    } catch {
       setError("전단지 등록 실패");
     }
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Map, MapMarker, CustomOverlayMap } from "react-kakao-maps-sdk";
 import apiClient from "@/lib/api";
 import { formatDateToKorean } from "@/lib/utils";
@@ -33,7 +33,7 @@ export default function SightingSection({ postId, center }: Props) {
   const [pendingPos, setPendingPos] = useState<{ lat: number; lng: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const res = await apiClient.get(`/post/${postId}/sightings`);
       setSightings(res.data?.data ?? []);
@@ -42,11 +42,11 @@ export default function SightingSection({ postId, center }: Props) {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [postId]);
 
   useEffect(() => {
-    load();
-  }, [postId]);
+    void load();
+  }, [load]);
 
   const startReport = () => {
     if (!isLogin) {

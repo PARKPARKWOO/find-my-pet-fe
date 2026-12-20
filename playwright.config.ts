@@ -1,7 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const APP_ORIGIN = "http://127.0.0.1:4310";
-const FIXTURE_ORIGIN = "http://127.0.0.1:4311";
+import { APP_ORIGIN, FIXTURE_ORIGIN, productionBuild } from "./tests/e2e/origins";
 
 export function sanitizeWebServerEnv(
   env: Record<string, string | undefined>,
@@ -56,7 +55,7 @@ export default defineConfig({
       timeout: 30_000,
     },
     {
-      command: "corepack yarn next dev --hostname 127.0.0.1 --port 4310",
+      command: productionBuild ? "corepack yarn next start --hostname 127.0.0.1 --port 48160" : "corepack yarn next dev --webpack --hostname 127.0.0.1 --port 4310",
       url: APP_ORIGIN,
       reuseExistingServer: false,
       timeout: 120_000,

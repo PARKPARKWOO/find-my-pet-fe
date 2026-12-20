@@ -1,14 +1,15 @@
 import http from "node:http";
 
 const HOST = "127.0.0.1";
-const PORT = 4311;
-const APP_ORIGIN = "http://127.0.0.1:4310";
-const SCENARIOS = new Set(["default", "one-source-fails", "all-fail", "short"]);
+const PORT = process.env.FMP_TEST_PRODUCTION_BUILD === "1" ? 48161 : 4311;
+const APP_ORIGIN = process.env.FMP_TEST_PRODUCTION_BUILD === "1" ? "http://127.0.0.1:48160" : "http://127.0.0.1:4310";
+const SCENARIOS = new Set(["default", "one-source-fails", "all-fail", "short", "unavailable", "invalid", "timeout", "rate", "missing", "missing-legacy", "closed", "paged"]);
 const TRACKED_ROUTES = [
   "/api/v1/posts",
   "/api/v1/posts/nearby",
   "/api/v1/abandoned-animals",
   "/api/v1/abandoned-animals/sido",
+  "/api/v1/abandoned-animals/e2e-abandoned-1",
   "/api/v1/user/me",
 ];
 
@@ -305,8 +306,32 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && pathname === "/api/v1/abandoned-animals/e2e-abandoned-1") {
+    recordRequest(pathname, url);
+    if (scenario === "missing") return sendJson(response, 404, { success: false });
+    if (scenario === "missing-legacy") return sendJson(response, 400, { code: "NOT_FOUND_REQUEST" });
+    if (scenario === "rate") return sendJson(response, 429, { success: false });
+    if (scenario === "timeout") await new Promise(resolve => setTimeout(resolve, 6000));
+    if (scenario === "invalid") return sendJson(response, 200, { success: true, data: null });
+    if (scenario === "unavailable") return sendJson(response, 503, { success: false });
+    return sendJson(response, 200, {
+      success: true,
+      data: { ...abandonmentPosts[0], noticeClosed: scenario === "closed" },
+    });
+  }
+
   if (request.method === "GET" && pathname === "/api/v1/abandoned-animals") {
     recordRequest(pathname, url);
+    if (scenario === "paged") {
+      const second = url.searchParams.get("pageNo") === "2";
+      const closed = url.searchParams.get("noticeStatus") === "CLOSED";
+      const rows = closed ? [{ ...abandonmentPosts[0], noticeClosed: true }] :
+        second ? [abandonmentPosts[3]] : abandonmentPosts.slice(0, 3);
+      return sendJson(response, 200, {
+        success: true,
+        data: { contents: rows, totalCount: closed ? 1 : 21, hasNextPage: !second && !closed },
+      });
+    }
     if (!hasExactQuery(url, { pageNo: "1", numOfRows: "20", noticeStatus: "OPEN" })) {
       sendJson(response, 400, { success: false, error: "invalid-abandonment-query" });
       return;

@@ -36,7 +36,7 @@ const abandonmentIndexPagePath = path.resolve(
   scriptsDirectory,
   "../src/app/(route)/abandonment/page.tsx",
 );
-const llmsPath = path.resolve(scriptsDirectory, "../public/llms.txt");
+const llmsPath = path.resolve(scriptsDirectory, "../src/app/llms.txt/route.ts");
 
 function extractAbandonmentMainEffect(source) {
   const start = source.indexOf(
@@ -171,10 +171,10 @@ test("홈 서버 시드는 정규 요청에서 한 번만 쓰고 목록의 기�
     abandoned,
     /getAbandonmentRequestKey\(\{\s*noticeStatus,\s*animalType: filter,\s*uprCd,\s*orgCd,\s*currentPage,\s*pageSize: PAGE_SIZE,\s*\}\)/,
   );
-  assert.match(lost, /useState\(\(\) => initialSeedRef\.current\?\.data\.contents \?\? \[\]\)/);
-  assert.match(lost, /useState\(\(\) => !initialSeedRef\.current\)/);
-  assert.match(abandoned, /useState\(\(\) => initialSeedRef\.current\?\.data\.totalCount \?\? 0\)/);
-  assert.match(abandoned, /useState\(\(\) => !initialSeedRef\.current\)/);
+  assert.match(lost, /useState\(\(\) => initialSeed\?\.data\.contents \?\? \[\]\)/);
+  assert.match(lost, /useState\(\(\) => !initialError && !initialSeed\)/);
+  assert.match(abandoned, /useState\(\(\) => initialSeed\?\.data\.totalCount \?\? 0\)/);
+  assert.match(abandoned, /useState\(\(\) => !initialError && !initialSeed\)/);
   assert.match(lost, /const seedDecision = decideHomeSeedRequest\(/);
   assert.match(abandoned, /const seedDecision = decideHomeSeedRequest\(/);
   assert.match(lost, /retryRequested: reloadToken > 0/);
@@ -299,8 +299,11 @@ test("카테고리 목록 인덱스는 독립 라우트 소스를 제공한다",
   const lostIndex = fs.readFileSync(lostIndexPagePath, "utf8");
   const abandonmentIndex = fs.readFileSync(abandonmentIndexPagePath, "utf8");
 
-  assert.match(lostIndex, /export default function LostIndexPage\(\)/);
-  assert.match(abandonmentIndex, /export default function AbandonmentIndexPage\(\)/);
+  assert.match(lostIndex, /export default async function LostIndexPage\(\)/);
+  assert.match(abandonmentIndex, /export default async function AbandonmentIndexPage\(/);
+  assert.match(lostIndex, /toLostSeed\(await getLostFirstPage\(\)\)/);
+  assert.match(abandonmentIndex, /toAbandonmentSeed\(await getAbandonmentFirstPage\(\)\)/);
+  assert.match(abandonmentIndex, /initialError=\{defaultQuery && !initialPage\}/);
   assert.match(lostIndex, /const PAGE_URL = `\$\{SITE_DOMAIN\}\/lost`/);
   assert.match(abandonmentIndex, /const PAGE_URL = `\$\{SITE_DOMAIN\}\/abandonment`/);
 });

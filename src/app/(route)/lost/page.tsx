@@ -1,3 +1,6 @@
+import { serializeJsonLd } from "@/lib/jsonLd";
+import { toLostSeed } from "@/lib/homeFeed";
+import { getLostFirstPage } from "@/lib/homeFeed.server";
 import type { Metadata } from "next";
 import Link from "next/link";
 import LostList from "@/app/_components/main/LostList";
@@ -23,7 +26,8 @@ export const metadata: Metadata = {
   },
 };
 
-export default function LostIndexPage() {
+export default async function LostIndexPage() {
+  const initialPage = toLostSeed(await getLostFirstPage());
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -45,11 +49,11 @@ export default function LostIndexPage() {
     <main className="mx-auto w-full max-w-6xl px-4 py-8 pb-24">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(collectionJsonLd) }}
       />
       <nav aria-label="현재 위치" className="text-xs text-muted-foreground">
         <Link href="/" className="underline">
@@ -65,7 +69,7 @@ export default function LostIndexPage() {
         <Link href="/guide">실종 대응 가이드</Link>
       </div>
       <section className="mt-8" aria-label="실종 소식 목록">
-        <LostList />
+        <LostList initialPage={initialPage} initialError={!initialPage} />
       </section>
     </main>
   );

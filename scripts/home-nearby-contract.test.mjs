@@ -22,7 +22,9 @@ function loadNearbyModule() {
     },
   }).outputText;
   const module = { exports: {} };
-  const homeFeed = loadTypeScriptModule(homeFeedPath);
+  const homeFeed = loadTypeScriptModule(homeFeedPath, {
+  "./shelterId": loadTypeScriptModule(path.join(path.dirname(homeFeedPath), "shelterId.ts")),
+});
   const require = (specifier) => {
     if (specifier === "./homeFeed") return homeFeed;
     throw new Error(`Unexpected dependency: ${specifier}`);

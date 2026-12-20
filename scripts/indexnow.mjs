@@ -17,7 +17,7 @@
  *   node scripts/indexnow.mjs --dry-run            # 제출 없이 대상만 출력
  *   node scripts/indexnow.mjs                      # 최근 1일 신규 공고
  *   node scripts/indexnow.mjs --since=3            # 최근 3일
- *   node scripts/indexnow.mjs --include-core       # 정적 핵심 페이지 + 블로그 글 추가
+ *   node scripts/indexnow.mjs --include-core       # 정적 핵심 페이지 + 가이드 추가
  *   node scripts/indexnow.mjs --include-regions    # 지역별 공고 페이지 추가
  *   node scripts/indexnow.mjs --all --include-core --include-regions   # 전량(초기 1회용)
  *   node scripts/indexnow.mjs --url=https://findmypet.platformholder.site/guide
@@ -27,6 +27,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { GUIDE_SLUGS } from "../src/content/contentTypes.ts";
+import { isShelterId } from "../src/lib/shelterId.ts";
+import { regionLinks } from "../src/lib/regionLinks.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -53,15 +57,8 @@ const LIST_MAX_PAGES = 50;
  */
 const SCAN_SLACK_DAYS = 14;
 
-/** robots.txt Disallow + 페이지 metadata 의 noindex 와 반드시 같이 유지할 것. */
-const BLOCKED_PREFIXES = [
-  "/profile",
-  "/notifications",
-  "/auth/",
-  "/edit/",
-  "/leaflet",
-  "/search",
-];
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 상태 파일이 무한히 커지지 않도록 오래된 기록은 정리. */
 const STATE_PRUNE_DAYS = 180;
@@ -230,7 +227,7 @@ async function collectAbandonedUrls({ all, since, slack }) {
     scanned += contents.length;
 
     for (const item of contents) {
-      if (!item?.desertionNo) continue;
+      if (!isShelterId(item?.desertionNo)) continue;
       if (!isOngoing(item)) {
         closedSkipped++;
         continue;
@@ -271,71 +268,38 @@ async function collectRegionUrls() {
   }
 
   const urls = [`${SITE}/abandonment/region`];
-  let skipped = 0;
+  const provinces = regionLinks(sidoList);
+  let skipped = sidoList.length - provinces.length;
 
-  for (const sido of sidoList) {
-    if (!isRegionName(sido?.orgdownNm)) {
-      skipped++;
-      continue;
-    }
-    const sidoSlug = encodeURIComponent(sido.orgdownNm);
-    urls.push(`${SITE}/abandonment/region/${sidoSlug}`);
-
+  for (const sido of provinces) {
+    urls.push(`${SITE}/abandonment/region/${sido.slug}`);
     const sggJson = await getJson(
       `${API_BASE}/abandoned-animals/sigungu?uprCd=${encodeURIComponent(sido.orgCd)}`,
     );
     const sggList = sggJson?.data;
     if (!Array.isArray(sggList)) continue;
-    for (const sgg of sggList) {
-      // 일부 시군구는 이름이 비어 있고, 해당 URL 은 실제로 404 다 — 제출하면 신뢰도만 깎인다.
-      if (!isRegionName(sgg?.orgdownNm)) {
-        skipped++;
-        continue;
-      }
-      urls.push(
-        `${SITE}/abandonment/region/${sidoSlug}/${encodeURIComponent(sgg.orgdownNm)}`,
-      );
+    const districts = regionLinks(sggList, sido.orgCd);
+    skipped += sggList.length - districts.length;
+    for (const district of districts) {
+      urls.push(`${SITE}/abandonment/region/${sido.slug}/${district.slug}`);
     }
   }
 
-  if (skipped > 0) log(`지역명 비정상으로 제외 ${skipped}건`);
+  if (skipped > 0) log(`지역명 또는 코드 오류로 제외 ${skipped}건`);
   return urls;
 }
 
-function isRegionName(name) {
-  return (
-    typeof name === "string" &&
-    name.trim().length > 0 &&
-    name !== "null" &&
-    name !== "undefined"
-  );
-}
-
-/** 정적 핵심 페이지 + MDX 블로그 글. 모두 index,follow 로 서비스되는 페이지다. */
+/** 사이트맵과 같은 검토 완료 가이드 목록만 사용한다. */
 function collectCoreUrls() {
-  const urls = [
+  return [
     `${SITE}/`,
     `${SITE}/guide`,
-    `${SITE}/flyer`,
     `${SITE}/faq`,
-    `${SITE}/posts`,
-    `${SITE}/register`,
-    `${SITE}/lost`,
-    `${SITE}/abandonment`,
+    `${SITE}/flyer`,
+    `${SITE}/lost`, `${SITE}/abandonment`,
     `${SITE}/abandonment/region`,
+    ...GUIDE_SLUGS.map((slug) => `${SITE}/guide/${slug}`),
   ];
-
-  const postsDir = path.join(ROOT, "src", "posts");
-  try {
-    for (const file of fs.readdirSync(postsDir)) {
-      if (!file.endsWith(".mdx")) continue;
-      urls.push(`${SITE}/posts/${file.replace(/\.mdx$/, "")}`);
-    }
-  } catch {
-    log("블로그 글 디렉터리를 읽지 못해 건너뜀");
-  }
-
-  return urls;
 }
 
 function readUrlsFile(file) {
@@ -346,45 +310,21 @@ function readUrlsFile(file) {
       .map((l) => l.trim())
       .filter((l) => l.length > 0 && !l.startsWith("#"));
   } catch (err) {
-    log(`URL 파일을 읽지 못함(무시): ${file} — ${err?.message ?? err}`);
-    return [];
+    throw new Error("URL 파일을 읽을 수 없습니다.");
   }
 }
 
 // ---------------------------------------------------------------- url guard
 
-/** 같은 host + https + 차단 경로가 아닌 URL 만 통과. */
-function isSubmittable(raw) {
-  let parsed;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "https:") return false;
-  if (parsed.hostname !== SITE_HOST) return false;
-  if (parsed.pathname.split("/").some((seg) => seg === "null" || seg === "undefined")) {
-    return false;
-  }
-  return !BLOCKED_PREFIXES.some(
-    (p) => parsed.pathname === p || parsed.pathname.startsWith(p),
+/** 직접 입력은 확인된 정적 경로와 표준 실종 글 주소로 제한한다.
+ * 보호 공고·지역 URL은 각 공개 API 수집기의 검증 결과로만 생성한다. */
+function filterExplicitUrls(urls) {
+  const allowed = new Set([...collectCoreUrls(), `${SITE}/privacy`, `${SITE}/terms`]);
+  const prefix = `${SITE}/lost/`;
+  const kept = urls.filter((url) =>
+    allowed.has(url) || (url.startsWith(prefix) && UUID.test(url.slice(prefix.length))),
   );
-}
-
-function normalize(urls) {
-  const seen = new Set();
-  const kept = [];
-  let dropped = 0;
-  for (const url of urls) {
-    if (!isSubmittable(url)) {
-      dropped++;
-      continue;
-    }
-    if (seen.has(url)) continue;
-    seen.add(url);
-    kept.push(url);
-  }
-  if (dropped > 0) log(`제출 대상 아님으로 제외 ${dropped}건 (타 호스트·차단 경로·비정상 URL)`);
+  if (urls.length > kept.length) log(`제출 대상 아님으로 제외 ${urls.length - kept.length}건`);
   return kept;
 }
 
@@ -515,7 +455,7 @@ async function main() {
     }
   }
 
-  let urls = normalize(collected);
+  let urls = [...new Set(explicitOnly ? filterExplicitUrls(collected) : collected)];
 
   const state = loadState(opts.state);
   if (state && !opts.force) {
