@@ -94,3 +94,24 @@ for (const agent of agents) {
     }
   });
 }
+
+test.describe("server-rendered public lists", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("detail links are visible in main without JavaScript", async ({ page }) => {
+    // A streamed Suspense segment can contain valid hrefs in a hidden div outside main.
+    // The links must be usable even if the browser never runs the reveal script.
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [path, link] of [
+        ["/abandonment", detail],
+        ["/lost", "/lost/e2e-lost-searching-dog"],
+      ] as const) {
+        const response = await page.goto(path, { waitUntil: "load" });
+        expect(response?.status()).toBe(200);
+        await expect(page.locator('main a[href="' + link + '"]').first()).toBeVisible({ timeout: 2000 });
+        await expect(page.getByText("목록을 불러오는 중이에요.")).toHaveCount(0);
+      }
+    }
+  });
+});

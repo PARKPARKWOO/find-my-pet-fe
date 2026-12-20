@@ -3,7 +3,6 @@ import { toAbandonmentSeed } from "@/lib/homeFeed";
 import { getAbandonmentFirstPage } from "@/lib/homeFeed.server";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 import AbandonmentList from "@/app/_components/main/AbandonmentList";
 import { SITE_DOMAIN } from "@/lib/region";
 
@@ -78,15 +77,8 @@ export default async function AbandonmentIndexPage({
         </Link>
       </p>
       <section className="mt-8" aria-label="유기동물 보호 공고 목록">
-        <Suspense
-          fallback={
-            <p className="py-10 text-center text-sm text-muted-foreground">
-              목록을 불러오는 중이에요.
-            </p>
-          }
-        >
-          <AbandonmentList initialPage={initialPage} initialError={defaultQuery && !initialPage} />
-        </Suspense>
+        {/* Keep the first page visible without React’s streamed segment reveal script. */}
+        <AbandonmentList initialPage={initialPage} initialError={defaultQuery && !initialPage} />
       </section>
     </main>
   );
