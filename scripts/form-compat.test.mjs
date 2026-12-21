@@ -76,15 +76,16 @@ test("저장은 명시적인 성공만 인정하고 응답 원문을 표시하�
     assert.doesNotMatch(problem.message, /raw/);
     assert.equal(problem.uncertain, !status || status >= 500);
   }
-  assert.match(writeProblem(400, { code: "NOT_ALLOWED_FILE_TYPE" }).message, /JPG/);
+  assert.match(writeProblem(400, { code: "NOT_ALLOWED_FILE_TYPE" }).message, /사진 형식/);
+  assert.match(writeProblem(400, { code: "INVALID_POST_INPUT" }).message, /글자 수/);
   assert.equal(writeProblem(500, { success: true }).uncertain, true);
 });
 
-test("이미지 파일은 서버에서 허용하는 확장자를 검사하고 빈 파일은 거절한다", () => {
-  for (const ext of ["jpg", "JPEG", "png", "gIf"]) {
+test("모바일 이미지 선택을 유지하고 빈 파일과 이미지가 아닌 입력은 거절한다", () => {
+  for (const ext of ["jpg", "JPEG", "png", "gIf", "webp", "heic", "AVIF"]) {
     assert.equal(validImageFile(new File(["a"], "a." + ext)), true);
   }
-  for (const image of [new File([], "a.jpg"), new File(["x"], "a.jpg.svg"), new File(["x"], "a.heic")]) {
+  for (const image of [new File([], "a.jpg"), new File(["x"], "a.jpg.svg"), new File(["x"], "a.jpg", { type: "text/html" })]) {
     assert.equal(validImageFile(image), false);
     assert.equal(registerFormSchema.safeParse({ ...input, images: [image] }).success, false);
   }

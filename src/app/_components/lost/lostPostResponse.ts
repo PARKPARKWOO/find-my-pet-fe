@@ -9,7 +9,8 @@ export function writeProblem(status: number | undefined, data: unknown): WritePr
   switch (status) {
     case 400:
     case 422:
-      if (code === "NOT_ALLOWED_FILE_TYPE") return rejected("JPG, JPEG, PNG, GIF 사진만 첨부해 주세요.");
+      if (code === "INVALID_POST_INPUT") return rejected("제목, 장소, 상세 설명의 빈칸과 글자 수를 확인해 주세요.");
+      if (code === "NOT_ALLOWED_FILE_TYPE") return rejected("사진 형식을 확인하고 다른 사진으로 시도해 주세요.");
       if (code === "NOT_FOUND_BREED" || code === "MISMATCHED_BREED") {
         return rejected("동물 종에 맞는 품종을 다시 선택해 주세요.");
       }

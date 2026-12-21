@@ -105,11 +105,12 @@ export function createImageFormData(images: File[] = []) {
   return body;
 }
 
-export const IMAGE_FORMAT_HINT = "비어 있지 않은 JPG, JPEG, PNG, GIF 사진만 추가해 주세요.";
+export const IMAGE_FORMAT_HINT = "파일이 비어 있거나 사진 형식을 확인할 수 없어요. 다른 사진을 선택해 주세요.";
 
 export function validImageFile(file: unknown): file is File {
   return typeof File !== "undefined" && file instanceof File &&
-    file.size > 0 && /\.(?:jpe?g|png|gif)$/i.test(file.name);
+    file.size > 0 && (file.type ? file.type.startsWith("image/") && file.type !== "image/svg+xml"
+      : /\.(?:jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(file.name));
 }
 
 export const registerFormSchema = postFields.extend({

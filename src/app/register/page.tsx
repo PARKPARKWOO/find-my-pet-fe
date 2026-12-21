@@ -389,7 +389,7 @@ export default function LostPetRegister() {
                   <FormControl>
                     <Input
                       type="file"
-                      accept=".jpg,.jpeg,.png,.gif"
+                      accept="image/*"
                       multiple
                       name={field.name}
                       ref={field.ref}

@@ -50,8 +50,6 @@ export default function PostList(){
     useEffect(() => {
         const controller = new AbortController()
         const { signal } = controller
-        setFailed(false)
-        setIsLoading(true)
         apiClient.get('/posts/mine', { signal, timeout: 10000 })
           .then(({ data }) => {
             if (signal.aborted) return
@@ -66,7 +64,7 @@ export default function PostList(){
     if (failed) return (
         <div role="alert" className="flex flex-wrap items-center gap-2">
             작성한 글을 확인하지 못했어요. 다시 등록하기 전에 목록을 확인해 주세요.
-            <Button onClick={() => setRevision(value => value + 1)}>다시 불러오기</Button>
+            <Button onClick={() => { setFailed(false); setIsLoading(true); setRevision(value => value + 1); }}>다시 불러오기</Button>
         </div>
     )
     if(isLoading === true) return (
