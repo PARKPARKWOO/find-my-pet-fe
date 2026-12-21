@@ -7,6 +7,7 @@ import { loadTypeScriptModule } from "./test-utils/load-typescript-module.mjs";
 const {
   registerFormSchema, editFormSchema, editablePostSchema, parseLocalTime,
   appendImages, removeImage, attachImagePreview, createImageFormData,
+  postTextLength, createEditFormSchema, validImageFile,
 } = loadTypeScriptModule(
   new URL("../src/app/_components/lost/lostFormSchema.ts", import.meta.url),
   { zod },
@@ -17,6 +18,77 @@ const input = {
   phoneNum: "010" + "0".repeat(8), gender: "female", gratuity: "0", animalType: "CAT",
   lat: 0, lng: 0, time: new Date(2020, 0, 1), missingAnimalStatus: "SEARCHING",
 };
+
+test("상세 설명은 등록 시 줄바꿈을 두 자로, 수정 시 JSON 원문으로 센다", async () => {
+  for (const newline of ["\n", "\r", "\r\n"]) {
+    const description = "한".repeat(252) + newline + "🐾";
+    const body = new FormData();
+    body.append("description", description);
+    const encoded = await new Response(body).formData();
+    assert.equal(Array.from(encoded.get("description")).length, 255);
+    assert.equal(registerFormSchema.parse({ ...input, description }).description, description);
+    assert.equal(registerFormSchema.safeParse({ ...input, description: description + "가" }).success, false);
+    assert.equal(postTextLength(description, "multipart"), 255);
+  }
+  const description = "한".repeat(253) + "\n🐾";
+  assert.equal(postTextLength(description, "json"), 255);
+  assert.equal(editFormSchema.parse({ ...input, description }).description, description);
+  assert.equal(editFormSchema.safeParse({ ...input, description: description + "가" }).success, false);
+});
+
+test("긴 설명은 잘라 보내지 않으며 과거 긴 글은 그대로 두고 번호만 지울 수 있다", () => {
+  const description = "가".repeat(447);
+  assert.equal(registerFormSchema.safeParse({ ...input, description }).success, false);
+  const edit = createEditFormSchema({ ...input, description });
+  const values = { ...input, description, phoneNum: "" };
+  assert.equal(edit.parse(values).description, description);
+  assert.equal(edit.safeParse({ ...values, description: description.slice(1) }).success, false);
+  assert.equal(edit.safeParse({ ...values, description: "새 본문" }).success, true);
+});
+
+test("제목과 장소도 255자를 넘기지 않고 공백뿐인 필수 문구를 거절한다", () => {
+  for (const key of ["title", "place", "description"]) {
+    const boundary = { ...input, [key]: "한".repeat(254) + "🐕" };
+    const long = { ...input, [key]: boundary[key] + "가" };
+    for (const schema of [registerFormSchema, editFormSchema]) {
+      assert.equal(schema.safeParse(boundary).success, true);
+      assert.equal(schema.safeParse(long).success, false);
+      assert.equal(schema.safeParse({ ...input, [key]: "  " }).success, false);
+    }
+    assert.equal(createEditFormSchema(long).parse(long)[key], long[key]);
+  }
+});
+
+test("저장은 명시적인 성공만 인정하고 응답 원문을 표시하지 않는다", () => {
+  const { writeProblem } = loadTypeScriptModule(
+    new URL("../src/app/_components/lost/lostPostResponse.ts", import.meta.url),
+  );
+  assert.equal(writeProblem(200, { success: true, data: null }), null);
+  for (const data of [undefined, null, "<html>", { success: "true" }, { success: false }]) {
+    assert.equal(writeProblem(200, data).uncertain, true);
+  }
+  for (const [status, pattern] of [
+    [400, /입력/], [401, /로그인/], [403, /권한/], [413, /용량/], [429, /잠시/],
+    [500, /서버/], [undefined, /연결/],
+  ]) {
+    const problem = writeProblem(status, { success: false, message: "raw", code: "raw" });
+    assert.match(problem.message, pattern);
+    assert.doesNotMatch(problem.message, /raw/);
+    assert.equal(problem.uncertain, !status || status >= 500);
+  }
+  assert.match(writeProblem(400, { code: "NOT_ALLOWED_FILE_TYPE" }).message, /JPG/);
+  assert.equal(writeProblem(500, { success: true }).uncertain, true);
+});
+
+test("이미지 파일은 서버에서 허용하는 확장자를 검사하고 빈 파일은 거절한다", () => {
+  for (const ext of ["jpg", "JPEG", "png", "gIf"]) {
+    assert.equal(validImageFile(new File(["a"], "a." + ext)), true);
+  }
+  for (const image of [new File([], "a.jpg"), new File(["x"], "a.jpg.svg"), new File(["x"], "a.heic")]) {
+    assert.equal(validImageFile(image), false);
+    assert.equal(registerFormSchema.safeParse({ ...input, images: [image] }).success, false);
+  }
+});
 
 test("등록·수정 시 미입력한 사진, 별명, 오픈채팅은 필수 항목이 아니다", () => {
   const { missingAnimalStatus, ...edit } = input;

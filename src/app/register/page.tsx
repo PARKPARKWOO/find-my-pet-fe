@@ -21,7 +21,8 @@ import {
 } from "@/components/ui/select"
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Textarea } from "@/components/ui/textarea";
+import LostDescriptionField from "@/app/_components/lost/LostDescriptionField";
+import { PostWriteNotice, usePostWrite } from "@/app/_components/lost/LostPostWrite";
 import CoordinatePicker from "@/app/_components/lost/CoordinatePicker";
 import LostPhoneField from "@/app/_components/lost/LostPhoneField";
 import { useCallback, useState } from "react";
@@ -36,9 +37,11 @@ import {
   appendImages,
   attachImagePreview,
   createImageFormData,
+  IMAGE_FORMAT_HINT,
   parseLocalTime,
   registerFormSchema as formSchema,
   removeImage,
+  validImageFile,
 } from "@/app/_components/lost/lostFormSchema";
 
 export default function LostPetRegister() {
@@ -59,8 +62,10 @@ export default function LostPetRegister() {
     setValue("lng", longitude, { shouldValidate: true });
   }, [setValue]);
   const [error, setError] = useState<string | null>(null);
+  const { save, pending, problem } = usePostWrite();
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
+    if (error) return;
     const formData = createImageFormData(values.images);
 
     // The legacy endpoint requires a string even when no number was entered.
@@ -83,28 +88,21 @@ export default function LostPetRegister() {
     if (values.chatURL?.trim()) formData.append("openChatUrl", values.chatURL.trim());
     if (values.breedId) formData.append("breedId", values.breedId);
 
-    try {
-      await apiClient.post("/post", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-        timeout: 30000,
-      });
-      toast({
-        title: "등록 완료",
-        description: "게시글이 등록되었습니다.",
-      });
-      router.push('/');
-    } catch {
-      form.setError("root", {
-        message: "등록 결과를 확인하지 못했어요. 다시 등록하기 전에 로그인 상태와 실종 소식 목록을 확인해 주세요.",
-      });
-    }
+    const saved = await save(() => apiClient.post("/post", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+      timeout: 30000,
+    }));
+    if (!saved) return;
+    toast({ title: "등록 완료", description: "게시글이 등록되었습니다." });
+    router.replace('/');
   };
 
   return (
     <div className="flex justify-center">
       <div className="w-[768px]">
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
+          <form onSubmit={form.handleSubmit(onSubmit)}>
+            <fieldset className="min-w-0 space-y-8" disabled={pending}>
             <FormField
               control={form.control}
               name="title"
@@ -355,19 +353,7 @@ export default function LostPetRegister() {
             <FormField
               control={form.control}
               name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>상세 설명</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder="실종 동물에 대한 상세 설명을 작성해 주세요."
-                      className="resize-none"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              render={({ field }) => <LostDescriptionField field={field} encoding="multipart" />}
             />
 
               <FormField
@@ -397,13 +383,13 @@ export default function LostPetRegister() {
                       <li><b>밝은 자연광</b>에서 찍은 최근 사진이 좋아요. 어둡거나 흐릿한 사진은 목격자 식별이 어렵습니다.</li>
                       <li><b>특징(무늬·흉터·털 색 구분선·목걸이)</b>이 잘 보이도록 가까이서 한 장 더 추가하면 좋아요.</li>
                       <li>다른 사람·사물과 <b>함께 찍힌 사진</b>이나 <b>얼굴이 가려진 사진</b>은 피해 주세요.</li>
-                      <li>최대 3장까지 업로드할 수 있습니다.</li>
+                      <li>JPG, JPEG, PNG, GIF 사진을 최대 3장까지 올릴 수 있어요.</li>
                     </ul>
                   </div>
                   <FormControl>
                     <Input
                       type="file"
-                      accept="image/*"
+                      accept=".jpg,.jpeg,.png,.gif"
                       multiple
                       name={field.name}
                       ref={field.ref}
@@ -412,6 +398,10 @@ export default function LostPetRegister() {
                         const files = Array.from(event.currentTarget.files ?? []);
                         event.currentTarget.value = "";
                         if (!files.length) return;
+                        if (!files.every(validImageFile)) {
+                          setError(`${IMAGE_FORMAT_HINT} 이번에 선택한 사진은 추가하지 않았어요.`);
+                          return;
+                        }
                         const next = appendImages(form.getValues("images"), files);
                         if (!next) {
                           setError("최대 3장까지 등록할 수 있어요. 이번에 선택한 사진은 추가하지 않았어요.");
@@ -422,7 +412,14 @@ export default function LostPetRegister() {
                       }}
                     />
                   </FormControl>
-                  {error && <p role="alert" className="text-action-destructive">{error}</p>}
+                  {error && (
+                    <div role="alert" className="text-sm text-action-destructive">
+                      <p>{error}</p>
+                      <button type="button" className="underline" onClick={() => setError(null)}>
+                        추가하지 않고 계속하기
+                      </button>
+                    </div>
+                  )}
                   <div className="grid grid-cols-3 gap-4 mt-4">
                     {field.value?.map((file, index) => (
                       <button
@@ -450,14 +447,13 @@ export default function LostPetRegister() {
               )}
             />
 
-            {form.formState.errors.root && (
-              <p role="alert" className="text-action-destructive">{form.formState.errors.root.message}</p>
-            )}
+            <PostWriteNotice problem={problem} />
             <div className="w-full flex justify-end">
-              <Button type="submit" size="lg" variant="default" disabled={form.formState.isSubmitting}>
-                등록하기
+              <Button type="submit" size="lg" variant="default" disabled={!!error || pending || form.formState.isSubmitting}>
+                {pending ? "등록 중…" : "등록하기"}
               </Button>
             </div>
+            </fieldset>
           </form>
         </Form>
       </div>

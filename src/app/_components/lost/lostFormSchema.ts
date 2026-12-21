@@ -7,10 +7,34 @@ export function parseLocalTime(value: string) {
 
 const coordinate = z.number({ error: "지도에서 실종 위치를 선택해 주세요." });
 
-export const editFormSchema = z.object({
-  title: z.string()
-    .min(2, { message: "제목을 입력해 주세요." })
-    .nonempty({ message: "제목은 필수 입력 항목입니다." }),
+// Provisional web write limit. The legacy storage schema is not known for every deployment.
+export const POST_TEXT_LIMIT = 255;
+export type PostEncoding = "multipart" | "json";
+
+export function postTextLength(value: string, encoding: PostEncoding) {
+  // Browsers serialize each multipart field's line break as CRLF. Don't mutate the draft.
+  const encoded = encoding === "multipart" ? value.replace(/\r\n|\r|\n/g, "\r\n") : value;
+  return Array.from(encoded).length;
+}
+
+type PostText = { title: string; place: string; description: string };
+
+function textFields(encoding: PostEncoding, original?: PostText) {
+  const field = (key: keyof PostText, label: string) => z.string()
+    .refine(value => value.trim().length > 0, { message: `${label} 입력해 주세요.` })
+    .refine(value => value === original?.[key] || postTextLength(value, encoding) <= POST_TEXT_LIMIT, {
+      message: `${label} ${POST_TEXT_LIMIT}자 이내로 줄여 주세요.`,
+    });
+  return {
+    title: field("title", "제목을").refine(value => postTextLength(value, encoding) >= 2, {
+      message: "제목을 두 글자 이상 입력해 주세요.",
+    }),
+    place: field("place", "장소를"),
+    description: field("description", "상세 설명을"),
+  };
+}
+
+const postFields = z.object({
   phoneNum: z.string().trim()
     .refine(value => !value || /^010\d{8}$/.test(value), {
       message: "010으로 시작하는 숫자 11자리를 입력하거나 비워 주세요.",
@@ -18,10 +42,6 @@ export const editFormSchema = z.object({
   gratuity: z.string()
     .nonempty({ message: "사례금 없을 시 0을 입력해 주세요." }),
   gender: z.enum(["male", "female"]),
-  description: z.string()
-    .min(1, { message: "상세 설명을 입력해 주세요." })
-    .nonempty({ message: "상세 설명은 필수 입력 항목입니다." }),
-  place: z.string().nonempty({ message: "장소를 입력해 주세요." }),
   time: z.date({
     error: (issue) => issue.input === undefined
       ? "시간을 입력해 주세요."
@@ -36,6 +56,12 @@ export const editFormSchema = z.object({
   lat: coordinate,
   lng: coordinate,
 });
+
+export function createEditFormSchema(original?: PostText) {
+  return postFields.extend(textFields("json", original));
+}
+
+export const editFormSchema = createEditFormSchema();
 
 // Reject partial or unrelated responses before initializing a full-replacement PUT.
 export const editablePostSchema = z.object({
@@ -79,9 +105,15 @@ export function createImageFormData(images: File[] = []) {
   return body;
 }
 
-export const registerFormSchema = editFormSchema.extend({
-  images: z.array(z.custom<File>((file) =>
-    typeof File !== "undefined" && file instanceof File,
-  )).max(MAX_IMAGES).optional(),
+export const IMAGE_FORMAT_HINT = "비어 있지 않은 JPG, JPEG, PNG, GIF 사진만 추가해 주세요.";
+
+export function validImageFile(file: unknown): file is File {
+  return typeof File !== "undefined" && file instanceof File &&
+    file.size > 0 && /\.(?:jpe?g|png|gif)$/i.test(file.name);
+}
+
+export const registerFormSchema = postFields.extend({
+  ...textFields("multipart"),
+  images: z.array(z.custom<File>(validImageFile, { message: IMAGE_FORMAT_HINT })).max(MAX_IMAGES).optional(),
   missingAnimalStatus: z.enum(["SEARCHING", "SEEN"], { error: "구분을 선택해 주세요." }),
 });

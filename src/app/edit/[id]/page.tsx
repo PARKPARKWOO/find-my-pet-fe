@@ -22,7 +22,8 @@ import {
 } from "@/components/ui/select"
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Textarea } from "@/components/ui/textarea";
+import LostDescriptionField from "@/app/_components/lost/LostDescriptionField";
+import { PostWriteNotice, usePostWrite } from "@/app/_components/lost/LostPostWrite";
 import CoordinatePicker from "@/app/_components/lost/CoordinatePicker";
 import { useToast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
@@ -33,7 +34,7 @@ import { isLostId } from "@/lib/lostDetail";
 import LostPhoneField from "@/app/_components/lost/LostPhoneField";
 import BreedSelect from "@/app/_components/BreedSelect";
 import { ANIMAL_TYPE_LABEL, ANIMAL_TYPES } from "@/lib/animalType";
-import { editablePostSchema, editFormSchema as formSchema, parseLocalTime } from "@/app/_components/lost/lostFormSchema";
+import { editablePostSchema, createEditFormSchema, parseLocalTime } from "@/app/_components/lost/lostFormSchema";
 
 type EditablePost = z.infer<typeof editablePostSchema>;
 
@@ -79,6 +80,8 @@ function EditForm({ id, post }: { id: string; post: EditablePost }) {
   const [gratuity, setGratuity] = useState<"reward"|"negotiable"|"none">(
     post.gratuity === -1 ? "negotiable" : post.gratuity === 0 ? "none" : "reward",
   );
+  const { save, pending, problem } = usePostWrite();
+  const formSchema = createEditFormSchema(post);
   const form = useForm<z.input<typeof formSchema>, unknown, z.output<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -109,27 +112,25 @@ function EditForm({ id, post }: { id: string; post: EditablePost }) {
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
     const { chatURL, ...fields } = values;
-    try {
-      await apiClient.put("/post", {
-        ...fields,
-        postId: id,
-        missingAnimalStatus: post.missingAnimalStatus,
-        time: form.getFieldState("time").isDirty ? formatTimeToISOString(values.time) : post.time,
-        gratuity: Number(values.gratuity),
-        openChatUrl: form.getFieldState("chatURL").isDirty ? chatURL?.trim() || null : post.openChatUrl,
-      });
-      toast({ title: "수정 완료", description: "게시글이 수정되었습니다." });
-      router.push(`/lost/${id}`);
-    } catch {
-      form.setError("root", { message: "게시글을 수정하지 못했어요. 잠시 후 다시 시도해 주세요." });
-    }
+    const saved = await save(() => apiClient.put("/post", {
+      ...fields,
+      postId: id,
+      missingAnimalStatus: post.missingAnimalStatus,
+      time: form.getFieldState("time").isDirty ? formatTimeToISOString(values.time) : post.time,
+      gratuity: Number(values.gratuity),
+      openChatUrl: form.getFieldState("chatURL").isDirty ? chatURL?.trim() || null : post.openChatUrl,
+    }));
+    if (!saved) return;
+    toast({ title: "수정 완료", description: "게시글이 수정되었습니다." });
+    router.replace(`/lost/${id}`);
   };
 
   return (
     <div className="flex justify-center">
       <div className="w-[768px]">
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
+          <form onSubmit={form.handleSubmit(onSubmit)}>
+            <fieldset className="min-w-0 space-y-8" disabled={pending}>
             <FormField
               control={form.control}
               name="title"
@@ -345,17 +346,7 @@ function EditForm({ id, post }: { id: string; post: EditablePost }) {
               control={form.control}
               name="description"
               render={({ field }) => (
-                <FormItem>
-                  <FormLabel>상세 설명</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder="실종 동물에 대한 상세 설명을 작성해 주세요."
-                      className="resize-none"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
+                <LostDescriptionField field={field} encoding="json" original={post.description} />
               )}
             />
 
@@ -374,14 +365,13 @@ function EditForm({ id, post }: { id: string; post: EditablePost }) {
               />
 
         
-            {form.formState.errors.root && (
-              <p role="alert" className="text-action-destructive">{form.formState.errors.root.message}</p>
-            )}
+            <PostWriteNotice problem={problem} />
             <div className="w-full flex justify-end">
-              <Button type="submit" size="lg" variant="default" disabled={form.formState.isSubmitting}>
-                수정하기
+              <Button type="submit" size="lg" variant="default" disabled={pending || form.formState.isSubmitting}>
+                {pending ? "수정 중…" : "수정하기"}
               </Button>
             </div>
+            </fieldset>
           </form>
         </Form>
       </div>
