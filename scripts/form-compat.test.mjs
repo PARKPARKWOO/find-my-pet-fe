@@ -5,7 +5,7 @@ import * as zod from "zod";
 import { loadTypeScriptModule } from "./test-utils/load-typescript-module.mjs";
 
 const {
-  registerFormSchema, editFormSchema, parseLocalTime,
+  registerFormSchema, editFormSchema, editablePostSchema, parseLocalTime,
   appendImages, removeImage, attachImagePreview, createImageFormData,
 } = loadTypeScriptModule(
   new URL("../src/app/_components/lost/lostFormSchema.ts", import.meta.url),
@@ -24,6 +24,33 @@ test("등록·수정 시 미입력한 사진, 별명, 오픈채팅은 필수 항
   assert.deepEqual(editFormSchema.parse(edit), edit);
   assert.equal(registerFormSchema.safeParse(edit).success, false);
   assert.equal(registerFormSchema.safeParse({ ...edit, missingAnimalStatus: "SEEN" }).success, true);
+});
+
+test("실종·목격 글 등록 및 수정은 번호를 비울 수 있고 입력한 번호만 검증한다", () => {
+  for (const schema of [registerFormSchema, editFormSchema]) {
+    for (const missingAnimalStatus of ["SEARCHING", "SEEN"]) {
+      const values = { ...input, missingAnimalStatus };
+      for (const phoneNum of [undefined, "", "  "]) {
+        assert.equal(schema.parse({ ...values, phoneNum }).phoneNum, "");
+      }
+      assert.equal(schema.parse({ ...values, phoneNum: " " + input.phoneNum + " " }).phoneNum, input.phoneNum);
+      for (const phoneNum of ["010", "010" + "0".repeat(9), "011" + "0".repeat(8), "invalid", null]) {
+        assert.equal(schema.safeParse({ ...values, phoneNum }).success, false);
+      }
+    }
+  }
+});
+
+test("수정할 때 빈 번호는 허용하고 소유권 또는 보존할 정보가 누락된 글은 저장하지 않는다", () => {
+  const owner = {
+    ...input, isMine: true, time: "2020-01-01T16:00:00", gratuity: 50,
+    phoneNum: "", openChatUrl: null, breedId: null, coordinate: { lat: 37, lng: 127 },
+  };
+  assert.equal(editablePostSchema.parse(owner).phoneNum, "");
+  for (const invalid of [{ isMine: false }, { phoneNum: undefined }, { openChatUrl: undefined },
+    { coordinate: null }, { time: "invalid" }, { breedId: undefined }]) {
+    assert.equal(editablePostSchema.safeParse({ ...owner, ...invalid }).success, false);
+  }
 });
 
 test("실종 시각은 지역 시각으로 읽으며 미래·미입력 시각과 누락된 좌표는 거부한다", () => {

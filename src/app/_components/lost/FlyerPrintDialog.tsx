@@ -31,6 +31,7 @@ export interface Props {
   title: string;
   description: string;
   phoneNum: string;
+  canReport?: boolean;
   place: string;
   time: string;
   thumbnail?: string;
@@ -521,6 +522,11 @@ export default function FlyerPrintDialog(props: Props) {
   // 흐름에서도, 게시글 없는 흐름에서도 처음엔 완전한 전단지가 보인다.
   const [composition, setComposition] = useState<FlyerComposition>(DEFAULT_COMPOSITION);
   const [compositionRestored, setCompositionRestored] = useState(false);
+  // 번호가 없는 글의 QR은 해당 인쇄물에만 필수다. 기존 전단지 환경설정은 그대로 둔다.
+  const requireQr = !!props.postId && !props.phoneNum.trim();
+  const printComposition = requireQr
+    ? { ...composition, enabled: { ...composition.enabled, contact: false, qr: true } }
+    : composition;
 
   useEffect(() => {
     try {
@@ -642,7 +648,7 @@ export default function FlyerPrintDialog(props: Props) {
             이유와 297mm 산수는 FlyerBlockComposer/compositionFits 주석 참고. */}
         <div className="mb-3">
           <p className="text-xs text-content-secondary mb-1">구성</p>
-          <FlyerBlockComposer composition={composition} onChange={setComposition} />
+          <FlyerBlockComposer composition={composition} onChange={setComposition} requireQr={requireQr} />
         </div>
 
         {/* 편집 폼 — 카피 / 제목 / 설명 직접 수정 */}
@@ -705,7 +711,7 @@ export default function FlyerPrintDialog(props: Props) {
                   subHeadline={subHeadline}
                   shareUrl={shareUrl}
                   theme={TEMPLATES[template]}
-                  composition={composition}
+                  composition={printComposition}
                 />
                 </PaperFrame>
               </div>
@@ -882,7 +888,9 @@ export const FlyerSheet = (props: FlyerSheetProps) => {
             </p>
             <p className="leading-relaxed text-gray-700" style={clamp(2)}>
               {props.postId
-                ? "사진을 더 보거나 오픈채팅·전화로 바로 제보할 수 있어요."
+                ? props.canReport
+                  ? "게시글에서 로그인 후 목격 제보를 남겨 주세요."
+                  : "게시글에서 사진과 자세한 내용을 확인해 주세요."
                 : "제보 오픈채팅으로 연결돼요. 전화가 어려우면 여기로 알려 주세요."}
             </p>
             <p
@@ -961,7 +969,7 @@ export const FlyerSheet = (props: FlyerSheetProps) => {
             <img
               src={props.thumbnail}
               alt={props.title || "실종동물 사진"}
-              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              style={{ width: "100%", height: "100%", objectFit: props.postId ? "contain" : "cover", display: "block" }}
             />
           ) : (
             <div

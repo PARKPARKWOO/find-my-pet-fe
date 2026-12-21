@@ -11,8 +11,10 @@ export const editFormSchema = z.object({
   title: z.string()
     .min(2, { message: "제목을 입력해 주세요." })
     .nonempty({ message: "제목은 필수 입력 항목입니다." }),
-  phoneNum: z.string()
-    .regex(/^010\d{8}$/, { message: "올바른 핸드폰 번호를 입력해 주세요." }),
+  phoneNum: z.string().trim()
+    .refine(value => !value || /^010\d{8}$/.test(value), {
+      message: "010으로 시작하는 숫자 11자리를 입력하거나 비워 주세요.",
+    }).default(""),
   gratuity: z.string()
     .nonempty({ message: "사례금 없을 시 0을 입력해 주세요." }),
   gender: z.enum(["male", "female"]),
@@ -33,6 +35,24 @@ export const editFormSchema = z.object({
   breedId: z.string().nullish(),
   lat: coordinate,
   lng: coordinate,
+});
+
+// Reject partial or unrelated responses before initializing a full-replacement PUT.
+export const editablePostSchema = z.object({
+  id: z.string().optional(),
+  isMine: z.literal(true),
+  title: z.string(),
+  phoneNum: z.string(),
+  time: z.string().refine(value => Number.isFinite(Date.parse(value))),
+  place: z.string(),
+  coordinate: z.object({ lat: z.number(), lng: z.number() }),
+  gender: z.enum(["male", "female"]),
+  gratuity: z.number().int(),
+  description: z.string(),
+  openChatUrl: z.string().nullable(),
+  missingAnimalStatus: z.enum(["SEARCHING", "SEEN", "FOUND"]),
+  animalType: z.enum(["DOG", "CAT", "OTHER"]),
+  breedId: z.string().nullable(),
 });
 
 const MAX_IMAGES = 3;

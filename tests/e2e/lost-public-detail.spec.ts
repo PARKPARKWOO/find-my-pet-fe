@@ -1,5 +1,5 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
-import { FIXTURE_ORIGIN as api } from "./origins";
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { APP_ORIGIN, FIXTURE_ORIGIN as api } from "./origins";
 
 const id = "e2e-lost-searching-dog";
 const path = "/lost/" + id;
@@ -82,4 +82,111 @@ test("only confirmed missing posts return 404 and transient errors recover", asy
       }
     }
   }
+});
+
+test.describe("optional phone", () => {
+  const endpoint = api + "/api/v1/post/" + id;
+  const compositionKey = "fmp:flyer:composition:v1";
+  const coordinate = { lat: 37.56, lng: 126.98 };
+
+  async function showPost(page: Page, fields: Record<string, unknown>) {
+    await page.route(endpoint, async route => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, data: { ...body.data, ...fields } } });
+    });
+    await page.goto(path);
+    await expect(page.getByText("E2E 작성자 1", { exact: true })).toBeVisible();
+  }
+
+  test("empty contact links to the login-gated report form", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await showPost(page, { phoneNum: "", openChatUrl: " ", coordinate });
+    const main = page.locator("main");
+    await expect(main.getByText("연락처", { exact: true })).toHaveCount(0);
+    await expect(main.getByRole("link", { name: "오픈 채팅" })).toHaveCount(0);
+    const report = main.getByRole("link", { name: /목격 제보/ });
+    await expect(report).toHaveAttribute("href", "#sightings");
+    await expect(main.getByText(/로그인 후.*제보/)).toBeVisible();
+    await report.click();
+    await expect(page.locator("#sightings")).toBeFocused();
+    await expect(page.getByRole("button", { name: /여기서 봤어요/ })).toBeDisabled();
+  });
+
+  test("a signed-in neighbor can submit a sighting without a phone and log out", async ({ page, context }) => {
+    await context.grantPermissions(["geolocation"], { origin: APP_ORIGIN });
+    await context.setGeolocation({ latitude: 37.1, longitude: 127.2 });
+    const headers = {
+      "access-control-allow-origin": APP_ORIGIN,
+      "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type",
+    };
+    const reports: unknown[] = [];
+    let signedIn = true;
+    for (const url of [api + "/api/v1/user/me", api + "/api/v1/auth/token/revoke", endpoint + "/sighting", endpoint + "/sightings"]) {
+      await page.route(url, route => {
+        const request = route.request();
+        if (request.method() === "OPTIONS") return route.fulfill({ headers, status: 204 });
+        const ok = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+        if (url.endsWith("/me")) {
+          return signedIn ? ok({ name: "테스트", role: "ROLE_USER", email: "test@example.invalid" })
+            : route.fulfill({ headers, status: 401 });
+        }
+        if (url.endsWith("/sightings")) return ok([]);
+        if (request.method() !== "POST") return route.abort();
+        if (url.endsWith("/revoke")) signedIn = false;
+        else reports.push(request.postDataJSON());
+        return ok(null);
+      });
+    }
+    await showPost(page, { phoneNum: "", openChatUrl: null, coordinate });
+    await page.getByRole("link", { name: "목격 제보하러 가기" }).click();
+    await page.getByRole("button", { name: /여기서 봤어요/ }).click();
+    await page.locator("#sightings input").fill("공원 방향");
+    await page.getByRole("button", { name: "제보하기", exact: true }).click();
+    await expect.poll(() => reports).toEqual([{ lat: 37.1, lng: 127.2, note: "공원 방향" }]);
+    await page.getByRole("button", { name: "내 계정 메뉴" }).click();
+    await page.getByRole("button", { name: "로그아웃" }).click();
+    await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+    expect(signedIn).toBe(false);
+  });
+
+  test("post flyer keeps the QR without persisting the override", async ({ page, baseURL }) => {
+    await page.addInitScript(key => {
+      localStorage.setItem(key, JSON.stringify({ enabled: { qr: false } }));
+    }, compositionKey);
+    await showPost(page, { phoneNum: " ", coordinate, isMine: true });
+    await page.getByRole("button", { name: "전단지 QR" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("연락처", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText(/전화로/)).toHaveCount(0);
+    const qr = dialog.getByRole("checkbox", { name: /^QR/ });
+    await expect(qr).toBeChecked();
+    await expect(qr).toBeDisabled();
+    await expect(dialog.getByText(baseURL + path, { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/로그인 후.*목격 제보/)).toBeVisible();
+    await dialog.getByRole("checkbox", { name: "사진" }).uncheck();
+    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).enabled, compositionKey))
+      .toMatchObject({ qr: false, contact: true, photo: false });
+  });
+
+  test("ordinary phone survives and no report link appears without coordinates", async ({ page }) => {
+    const digits = "010" + "0".repeat(8);
+    await showPost(page, { phoneNum: digits, isMine: true, coordinate: null });
+    await expect(page.getByText(digits, { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: /목격 제보/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "전단지 QR" }).click();
+    await expect(page.getByRole("dialog").getByText("010-0000-0000")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "QR" })).toBeEnabled();
+  });
+
+  test("closed posts never offer a contact or a sighting action", async ({ page }) => {
+    await showPost(page, { missingAnimalStatus: "FOUND", coordinate, openChatUrl: "https://open.kakao.com/o/example" });
+    const main = page.locator("main");
+    await expect(main.getByText("E2E-PRIVATE-PHONE")).toHaveCount(0);
+    await expect(main.getByRole("link", { name: /오픈 채팅|목격 제보/ })).toHaveCount(0);
+    await expect(main.getByRole("button", { name: /여기서 봤어요/ })).toHaveCount(0);
+  });
 });

@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import CoordinatePicker from "@/app/_components/lost/CoordinatePicker";
+import LostPhoneField from "@/app/_components/lost/LostPhoneField";
 import { useCallback, useState } from "react";
 import { formatTimeToISOString } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
@@ -43,9 +44,9 @@ import {
 export default function LostPetRegister() {
   const router = useRouter()
   const {toast} = useToast()
-  const form = useForm<z.infer<typeof formSchema>>({
+  const form = useForm<z.input<typeof formSchema>, unknown, z.output<typeof formSchema>>({
     resolver: zodResolver(formSchema),
-    defaultValues: { title: "", animalType: "DOG", breedId: null },
+    defaultValues: { title: "", phoneNum: "", place: "", description: "", animalType: "DOG", breedId: null },
   });
   const [gratuity, setGratuity] = useState<"reward"|"negotiable"|"none">("none");
   const { setValue } = form;
@@ -62,7 +63,9 @@ export default function LostPetRegister() {
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
     const formData = createImageFormData(values.images);
 
-    const queryParams = new URLSearchParams({
+    // The legacy endpoint requires a string even when no number was entered.
+    // Keep personal data in multipart fields, out of the request URL.
+    const fields = {
       title: values.title,
       phoneNum: values.phoneNum,
       time: formatTimeToISOString(values.time),
@@ -74,33 +77,27 @@ export default function LostPetRegister() {
       animalType: values.animalType ?? "DOG",
       lat: String(values.lat),
       lng: String(values.lng),
-    });
+    };
+    for (const [name, value] of Object.entries(fields)) formData.append(name, value);
+    if (values.customNickname) formData.append("customNickname", values.customNickname);
+    if (values.chatURL?.trim()) formData.append("openChatUrl", values.chatURL.trim());
+    if (values.breedId) formData.append("breedId", values.breedId);
 
-    if (values.customNickname) {
-      queryParams.append("customNickname", values.customNickname);
+    try {
+      await apiClient.post("/post", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 30000,
+      });
+      toast({
+        title: "등록 완료",
+        description: "게시글이 등록되었습니다.",
+      });
+      router.push('/');
+    } catch {
+      form.setError("root", {
+        message: "등록 결과를 확인하지 못했어요. 다시 등록하기 전에 로그인 상태와 실종 소식 목록을 확인해 주세요.",
+      });
     }
-    if (values.chatURL) {
-      queryParams.append("openChatUrl", values.chatURL);
-    }
-    if (values.breedId) {
-      queryParams.append("breedId", values.breedId);
-    }
-
-    // 3. API 호출
-    await apiClient.post(
-      `/post?${queryParams.toString()}`, 
-      formData, {
-          headers: {
-          'Content-Type': 'multipart/form-data'
-        }
-      })
-    .then(() => { 
-        toast({
-          title: "등록 완료",
-          description: "실종 게시글이 등록되었습니다.",
-        })
-        router.push('/')
-    })  
   };
 
   return (
@@ -189,19 +186,11 @@ export default function LostPetRegister() {
               )}
             />}
 
-            <div className="grid grid-cols-2 gap-6">
+            <div className="grid gap-6 sm:grid-cols-2">
               <FormField
                 control={form.control}
                 name="phoneNum"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>연락처</FormLabel>
-                    <FormControl>
-                      <Input placeholder="연락처를 입력해 주세요." {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                render={({ field }) => <LostPhoneField field={field} />}
               />
 
               <FormField
@@ -461,6 +450,9 @@ export default function LostPetRegister() {
               )}
             />
 
+            {form.formState.errors.root && (
+              <p role="alert" className="text-action-destructive">{form.formState.errors.root.message}</p>
+            )}
             <div className="w-full flex justify-end">
               <Button type="submit" size="lg" variant="default" disabled={form.formState.isSubmitting}>
                 등록하기

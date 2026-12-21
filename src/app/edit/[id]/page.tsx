@@ -27,36 +27,75 @@ import CoordinatePicker from "@/app/_components/lost/CoordinatePicker";
 import { useToast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
-import useLostPet from "@/store/lostPetStore";
-import LocalStorage from "@/lib/localStorage";
-import { use, useCallback, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
+import { formatTimeToISOString } from "@/lib/utils";
+import { isLostId } from "@/lib/lostDetail";
+import LostPhoneField from "@/app/_components/lost/LostPhoneField";
 import BreedSelect from "@/app/_components/BreedSelect";
 import { ANIMAL_TYPE_LABEL, ANIMAL_TYPES } from "@/lib/animalType";
-import { editFormSchema as formSchema, parseLocalTime } from "@/app/_components/lost/lostFormSchema";
+import { editablePostSchema, editFormSchema as formSchema, parseLocalTime } from "@/app/_components/lost/lostFormSchema";
 
-export default function LostPetRegister({ params }: { params: Promise<{ id: string }> }) {
+type EditablePost = z.infer<typeof editablePostSchema>;
+
+export default function EditPostPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  return isLostId(id) ? <LoadPost key={id} id={id} /> : <p>수정할 수 없는 게시글입니다.</p>;
+}
+
+function LoadPost({ id }: { id: string }) {
+  const [post, setPost] = useState<EditablePost | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    apiClient.get(`/post/${id}`, { signal }).then(({ data }) => {
+      if (signal.aborted) return;
+      const parsed = editablePostSchema.safeParse(data?.data);
+      if (!parsed.success || (parsed.data.id !== undefined && parsed.data.id !== id)) {
+        setFailed(true);
+        return;
+      }
+      setPost(parsed.data);
+    }).catch(() => {
+      if (!signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [id, attempt]);
+
+  if (failed) return (
+    <div className="space-y-3 py-8 text-center" role="status">
+      <p>게시글을 불러올 수 없거나 수정 권한이 없어요. 작성자 계정으로 로그인했는지 확인해 주세요.</p>
+      <Button onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>다시 시도</Button>
+    </div>
+  );
+  if (!post) return <p role="status">게시글을 불러오는 중이에요.</p>;
+  return <EditForm id={id} post={post} />;
+}
+
+function EditForm({ id, post }: { id: string; post: EditablePost }) {
   const router = useRouter()
   const {toast} = useToast()
-  const [gratuity, setGratuity] = useState<"reward"|"negotiable"|"none">("none");
-  const lostPetInfo = useLostPet((state) => state.lostPet)
-  const form = useForm<z.infer<typeof formSchema>>({
+  const [gratuity, setGratuity] = useState<"reward"|"negotiable"|"none">(
+    post.gratuity === -1 ? "negotiable" : post.gratuity === 0 ? "none" : "reward",
+  );
+  const form = useForm<z.input<typeof formSchema>, unknown, z.output<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
-      title: lostPetInfo?.title,
-      phoneNum: lostPetInfo?.phoneNum,
-      gratuity: String(lostPetInfo?.gratuity),
-      gender: lostPetInfo?.gender as 'male' | 'female',
-      description: lostPetInfo?.description,
-      place: lostPetInfo?.place,
-      chatURL: lostPetInfo?.chatURL,
-      customNickname: lostPetInfo?.customNickname,
-      animalType: lostPetInfo?.animalType ?? "DOG",
-      breedId: lostPetInfo?.breedId ?? null,
-      lat: typeof lostPetInfo?.lat === "number" ? lostPetInfo.lat : undefined,
-      lng: typeof lostPetInfo?.lng === "number" ? lostPetInfo.lng : undefined,
+      title: post.title,
+      phoneNum: post.phoneNum,
+      time: parseLocalTime(post.time),
+      gratuity: String(post.gratuity),
+      gender: post.gender,
+      description: post.description,
+      place: post.place,
+      chatURL: post.openChatUrl ?? "",
+      animalType: post.animalType,
+      breedId: post.breedId,
+      lat: post.coordinate.lat,
+      lng: post.coordinate.lng,
     },
   });
-  const { id: ID } = use(params);
 
   const { setValue } = form;
   const [animalType, lat, lng, place] = useWatch({
@@ -69,23 +108,21 @@ export default function LostPetRegister({ params }: { params: Promise<{ id: stri
   }, [setValue]);
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
-    const body = {
-      ...values,
-      postId: ID,
-      missingAnimalStatus: lostPetInfo?.missingAnimalStatus,
-      animalType: values.animalType ?? lostPetInfo?.animalType ?? "DOG",
-      breedId: values.breedId ?? null,
+    const { chatURL, ...fields } = values;
+    try {
+      await apiClient.put("/post", {
+        ...fields,
+        postId: id,
+        missingAnimalStatus: post.missingAnimalStatus,
+        time: form.getFieldState("time").isDirty ? formatTimeToISOString(values.time) : post.time,
+        gratuity: Number(values.gratuity),
+        openChatUrl: form.getFieldState("chatURL").isDirty ? chatURL?.trim() || null : post.openChatUrl,
+      });
+      toast({ title: "수정 완료", description: "게시글이 수정되었습니다." });
+      router.push(`/lost/${id}`);
+    } catch {
+      form.setError("root", { message: "게시글을 수정하지 못했어요. 잠시 후 다시 시도해 주세요." });
     }
-    // 3. API 호출
-    await apiClient.put(
-      `/post`, body)
-    .then(() => { 
-        toast({
-          title: "수정 완료",
-          description: "게시글이 수정되었습니다.",
-        })
-        router.push('/')
-    })  
   };
 
   return (
@@ -159,34 +196,11 @@ export default function LostPetRegister({ params }: { params: Promise<{ id: stri
                 </FormItem>
               )}
             />
-            {LocalStorage.getItem('role')?.replace(/"/g, '') === 'ROLE_ADMIN' &&
-            <FormField
-              control={form.control}
-              name="customNickname"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>닉네임</FormLabel>
-                  <FormControl>
-                    <Input placeholder="닉네임을 입력해주세요." {...field} value={field.value ?? ""} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />}
-
-            <div className="grid grid-cols-2 gap-6">
+            <div className="grid gap-6 sm:grid-cols-2">
               <FormField
                 control={form.control}
                 name="phoneNum"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>연락처</FormLabel>
-                    <FormControl>
-                      <Input placeholder="연락처를 입력해 주세요." {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                render={({ field }) => <LostPhoneField field={field} />}
               />
 
               <FormField
@@ -198,6 +212,7 @@ export default function LostPetRegister({ params }: { params: Promise<{ id: stri
                     <FormControl>
                     <div className="flex gap-2">
                     <Select
+                      value={gratuity}
                       onValueChange={(value: "reward" | "negotiable" | "none") => {
                         setGratuity(value);
                         // 선택된 값에 따라 적절한 값을 넘김
@@ -244,6 +259,7 @@ export default function LostPetRegister({ params }: { params: Promise<{ id: stri
                     <FormControl>
                       <Input
                         type="datetime-local"
+                        defaultValue={formatTimeToISOString(new Date(post.time))}
                         step={1}
                         className="min-w-0"
                         name={field.name}
@@ -317,7 +333,7 @@ export default function LostPetRegister({ params }: { params: Promise<{ id: stri
                           : null
                       }
                       onChange={onCoordinateChange}
-                      address={place}
+                      address={place === post.place ? undefined : place}
                     />
                   </FormControl>
                   <FormMessage />
@@ -358,8 +374,11 @@ export default function LostPetRegister({ params }: { params: Promise<{ id: stri
               />
 
         
+            {form.formState.errors.root && (
+              <p role="alert" className="text-action-destructive">{form.formState.errors.root.message}</p>
+            )}
             <div className="w-full flex justify-end">
-              <Button type="submit" size="lg" variant="default">
+              <Button type="submit" size="lg" variant="default" disabled={form.formState.isSubmitting}>
                 수정하기
               </Button>
             </div>

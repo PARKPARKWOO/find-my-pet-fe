@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 interface Props {
   composition: FlyerComposition;
   onChange: (next: FlyerComposition) => void;
+  requireQr?: boolean;
 }
 
 /**
@@ -25,20 +26,24 @@ interface Props {
  * canToggleBlock 은 DOM 을 재지 않고 FlyerPrintDialog 의 297mm 산수(compositionFits)만으로
  * 켤 수 있는지 판단한다 — 그래서 사용자는 애초에 시트를 넘치게 만드는 조합을 구성할 수 없다.
  */
-export default function FlyerBlockComposer({ composition, onChange }: Props) {
-  const { enabled, order } = composition;
+export default function FlyerBlockComposer({ composition, onChange, requireQr = false }: Props) {
+  const order = requireQr ? composition.order.filter(id => id !== "contact") : composition.order;
+  const enabled = requireQr ? { ...composition.enabled, contact: false, qr: true } : composition.enabled;
+  const locked = requireQr ? { ...ALWAYS_ON_BLOCKS, qr: "연락처가 없어 게시글 QR을 함께 인쇄해요" } : ALWAYS_ON_BLOCKS;
 
   const toggle = (id: FlyerBlockId) => {
-    if (ALWAYS_ON_BLOCKS[id]) return;
+    if (locked[id]) return;
     if (!enabled[id] && !canToggleBlock(enabled, id)) return;
-    onChange({ ...composition, enabled: { ...enabled, [id]: !enabled[id] } });
+    onChange({ ...composition, enabled: { ...composition.enabled, [id]: !enabled[id] } });
   };
 
   const move = (index: number, dir: -1 | 1) => {
     const target = index + dir;
     if (target < 0 || target >= order.length) return;
-    const next = [...order];
-    [next[index], next[target]] = [next[target], next[index]];
+    const next = [...composition.order];
+    const from = next.indexOf(order[index]);
+    const to = next.indexOf(order[target]);
+    [next[from], next[to]] = [next[to], next[from]];
     onChange({ ...composition, order: next });
   };
 
@@ -62,9 +67,9 @@ export default function FlyerBlockComposer({ composition, onChange }: Props) {
           id={id}
           label={BLOCK_LABELS[id]}
           checked={enabled[id]}
-          alwaysOnReason={ALWAYS_ON_BLOCKS[id] ?? null}
+          alwaysOnReason={locked[id] ?? null}
           disabledReason={
-            !ALWAYS_ON_BLOCKS[id] && !enabled[id] && !canToggleBlock(enabled, id)
+            !locked[id] && !enabled[id] && !canToggleBlock(enabled, id)
               ? "공간이 부족해요 — 다른 블록을 먼저 꺼보세요"
               : null
           }
