@@ -16,6 +16,7 @@ test("public shelter pagination only accepts positive decimal pages with a safe 
 
 test("a page-two seed has its own public key, never the home or regional key", () => {
   const feed = loadTypeScriptModule("src/lib/homeFeed.ts", {
+    "./lostPhoto": loadTypeScriptModule("src/lib/lostPhoto.ts"),
     "./shelterId": loadTypeScriptModule("src/lib/shelterId.ts"),
   });
   const { validateHomeListSeed } = loadTypeScriptModule("src/lib/homeSeed.ts");

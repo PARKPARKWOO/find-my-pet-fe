@@ -1,7 +1,8 @@
 "use client";
+import { lostPhotoSrc, sharePhotoSrc } from "@/lib/lostPhoto";
 import { Button } from "@/app/_components/ui/button";
 import { ArrowLeft, Printer, SquareArrowOutUpRight } from "lucide-react";
-import Image from "next/image";
+import Image from "@/app/_components/lost/PostPhoto";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { MapFirst } from "@/app/_components/MapFirst";
@@ -97,6 +98,7 @@ export default function LostDetail({ params, summary }: { params: { id: string }
       <Link href="/lost" className="inline-block text-forest underline">실종 소식 목록</Link>
     </article>
   )
+  const firstPhoto = post.imageUrls?.[0]?.image;
   const closed = post.missingAnimalStatus === "FOUND"
   const phone = closed ? "" : post.phoneNum?.trim() ?? ""
   const chat = closed ? "" : post.openChatUrl?.trim() ?? ""
@@ -130,7 +132,7 @@ export default function LostDetail({ params, summary }: { params: { id: string }
                 canReport={canReport}
                 place={post.place}
                 time={post.time}
-                thumbnail={post.imageUrls?.[0]?.image}
+                thumbnail={firstPhoto && lostPhotoSrc(params.id, firstPhoto)}
                 gratuity={post.gratuity}
                 missingAnimalStatus={post.missingAnimalStatus}
               >
@@ -150,7 +152,7 @@ export default function LostDetail({ params, summary }: { params: { id: string }
             title={`🚨 실종동물을 찾습니다 — ${post.title}`}
             description={`${post.place} · ${formatDateToKorean(post.time)} 실종. ${post.description}`}
             url={`https://findmypet.platformholder.site/lost/${params.id}`}
-            imageUrl={post.imageUrls?.[0]?.image}
+            imageUrl={firstPhoto && sharePhotoSrc(params.id, firstPhoto)}
             daangnText={[
               `🚨 실종동물을 찾습니다`,
               `🐾 ${post.title}`,
@@ -175,7 +177,7 @@ export default function LostDetail({ params, summary }: { params: { id: string }
                   <CarouselItem key={index}>
                   <div className="w-[300px] h-[300px] rounded-md relative">
                       <Image
-                        src={post.imageUrls[index].image}
+                        src={lostPhotoSrc(params.id, post.imageUrls[index].image)}
                         fill
                         sizes="300px"
                         alt={`${post.title} 사진 ${index + 1}`}

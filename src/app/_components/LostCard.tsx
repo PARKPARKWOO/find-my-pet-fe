@@ -1,4 +1,5 @@
-import Image from "next/image";
+import Image from "@/app/_components/lost/PostPhoto";
+import { lostPhotoSrc } from "@/lib/lostPhoto";
 import { CalendarDays, MapPin, PawPrint } from "lucide-react";
 import { Card } from "./ui/card";
 import { formatDateToKorean, parseGratuityValue } from "@/lib/utils";
@@ -22,7 +23,7 @@ export default function LostCard({ ...pet }: LostPetSummary) {
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-canvas">
         {pet.thumbnail ? (
           <Image
-            src={pet.thumbnail}
+            src={lostPhotoSrc(pet.id, pet.thumbnail)}
             fill
             sizes="(min-width: 1024px) 25vw, (min-width: 768px) 33vw, (min-width: 480px) 50vw, 100vw"
             alt={`${pet.title} - ${pet.place} 실종 동물 사진`}

@@ -1,3 +1,4 @@
+import { lostPhotoSrc } from "./lostPhoto";
 import { isShelterId } from "./shelterId";
 
 export type MissingAnimalStatus = "SEARCHING" | "FOUND" | "SEEN";
@@ -213,7 +214,7 @@ export function parseLostCards(body: unknown): PagePayload<LostPetSummary> {
       id: row.id, title: row.title, time: row.time, missingAnimalStatus: row.missingAnimalStatus,
       description: trimmed(row.description) ?? "", place: trimmed(row.place) ?? "",
       gratuity: typeof row.gratuity === "number" && Number.isFinite(row.gratuity) ? row.gratuity : 0,
-      thumbnail: trimmed(row.thumbnail), breedId: trimmed(row.breedId),
+      thumbnail: lostPhotoSrc(row.id, trimmed(row.thumbnail) ?? "") || null, breedId: trimmed(row.breedId),
       animalType: row.animalType === "DOG" || row.animalType === "CAT" ? row.animalType : "OTHER",
     };
   });
@@ -239,7 +240,7 @@ function toLostMarqueeItem(item: LostPetSummary): MarqueeItem | null {
     place: trimmed(item.place),
     occurredAt: trimmed(item.time),
     dateFormat: "iso",
-    thumbnail: trimmed(item.thumbnail),
+    thumbnail: lostPhotoSrc(id, trimmed(item.thumbnail) ?? "") || null,
   };
 }
 

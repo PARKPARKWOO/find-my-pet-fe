@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "@/app/_components/lost/PostPhoto";
 import Link from "next/link";
 import { ArrowUpRight, PawPrint } from "lucide-react";
 import { type FocusEvent, useEffect, useRef, useState } from "react";

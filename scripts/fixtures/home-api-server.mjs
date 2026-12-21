@@ -3,7 +3,8 @@ import http from "node:http";
 const HOST = "127.0.0.1";
 const PORT = process.env.FMP_TEST_PRODUCTION_BUILD === "1" ? 48161 : 4311;
 const APP_ORIGIN = process.env.FMP_TEST_PRODUCTION_BUILD === "1" ? "http://127.0.0.1:48160" : "http://127.0.0.1:4310";
-const SCENARIOS = new Set(["default", "one-source-fails", "all-fail", "short", "unavailable", "invalid", "timeout", "rate", "missing", "missing-legacy", "closed", "paged"]);
+const SCENARIOS = new Set(["default", "one-source-fails", "all-fail", "short", "unavailable", "invalid", "timeout", "rate", "missing", "missing-legacy", "closed", "paged", "signed-photo"]);
+const signedPhoto = "https://bucket.platformholder.site/test/post/00000000-0000-4000-8000-000000000001?X-Amz-Expires=3600&X-Amz-Signature=fixture";
 const TRACKED_ROUTES = [
   "/api/v1/posts",
   "/api/v1/posts/nearby",
@@ -305,7 +306,8 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 503, { success: false, error: "scenario-failure" });
       return;
     }
-    const contents = scenario === "short" ? [lostPosts[0]] : lostPosts;
+    const contents = scenario === "signed-photo" ? [{ ...lostPosts[0], thumbnail: signedPhoto }] :
+      scenario === "short" ? [lostPosts[0]] : lostPosts;
     sendJson(response, 200, pageEnvelope(contents));
     return;
   }
@@ -320,7 +322,7 @@ const server = http.createServer(async (request, response) => {
     if (scenario === "unavailable") return sendJson(response, 503, { success: false });
     return sendJson(response, 200, {
       success: true,
-      data: { ...lostPosts[0], imageUrls: [], phoneNum: "E2E-PRIVATE-PHONE", openChatUrl: null, isMine: false },
+      data: { ...lostPosts[0], imageUrls: scenario === "signed-photo" ? [{ id: "photo", image: signedPhoto }] : [], phoneNum: "E2E-PRIVATE-PHONE", openChatUrl: null, isMine: false },
     });
   }
 

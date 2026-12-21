@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import PostPhoto from "./PostPhoto";
 import { ImageOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useReactToPrint } from "react-to-print";
@@ -510,6 +511,18 @@ export default function FlyerPrintDialog(props: Props) {
   );
 
   const [open, setOpen] = useState(false);
+  const [photoWarning, setPhotoWarning] = useState(false);
+  const printFlyer = () => {
+    const sheet = printRef.current;
+    const image = sheet?.querySelector("img");
+    if (props.postId && props.thumbnail && printComposition.enabled.photo &&
+        (!image?.complete || !image.naturalWidth)) {
+      setPhotoWarning(true);
+      return;
+    }
+    setPhotoWarning(false);
+    handlePrint();
+  };
   const [banner, setBanner] = useState(defaults.banner);
   const [headline, setHeadline] = useState(defaults.headline);
   const [subHeadline, setSubHeadline] = useState(defaults.subHeadline);
@@ -562,6 +575,7 @@ export default function FlyerPrintDialog(props: Props) {
   // 마운트 당시의 빈 값이 인쇄물에 남는다. 다이얼로그를 "열 때마다" 최신 props 로 다시 맞춘다.
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
+    setPhotoWarning(false);
     if (next) reset();
   };
 
@@ -723,7 +737,8 @@ export default function FlyerPrintDialog(props: Props) {
           <Button variant="outline" onClick={() => navigator.clipboard.writeText(shareUrl)}>
             링크 복사
           </Button>
-          <Button onClick={() => handlePrint()}>인쇄 / PDF 저장</Button>
+          {photoWarning && <p role="alert" className="text-sm">사진이 보이면 다시 인쇄해 주세요. 사진을 빼려면 사진 블록을 꺼 주세요.</p>}
+          <Button onClick={printFlyer}>인쇄 / PDF 저장</Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -964,7 +979,9 @@ export const FlyerSheet = (props: FlyerSheetProps) => {
           >
             {props.banner}
           </span>
-          {props.thumbnail ? (
+          {props.thumbnail?.startsWith("/media/lost/") ? (
+            <PostPhoto src={props.thumbnail} alt={props.title || "실종동물 사진"} fill unoptimized loading="eager" style={{ objectFit: "contain" }} />
+          ) : props.thumbnail ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={props.thumbnail}

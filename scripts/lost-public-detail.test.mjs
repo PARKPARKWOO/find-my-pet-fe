@@ -7,7 +7,7 @@ import { z } from "zod";
 import { loadTypeScriptModule as load } from "./test-utils/load-typescript-module.mjs";
 
 const api = { BASE_URL: "https://fixture.invalid/api" };
-const detail = load("src/lib/lostDetail.ts", { "@/app/constant/api": api, zod: { z } });
+const detail = load("src/lib/lostDetail.ts", { "@/app/constant/api": api, zod: { z }, "./lostPhoto": load("src/lib/lostPhoto.ts") });
 const { proxy, config } = load("src/proxy.ts", {
   "next/server": { NextResponse },
   "@/lib/abandonmentDetail": { SHELTER_HEADER: "x-fmp-shelter-result" },
@@ -15,6 +15,16 @@ const { proxy, config } = load("src/proxy.ts", {
 });
 const id = "sample-1";
 const path = "/lost/" + id;
+const photo = "00000000-0000-4000-8000-000000000001";
+const signed = "https://bucket.platformholder.site/test/post/" + photo + "?X-Amz-Signature=fixture&X-Amz-Expires=3600";
+const stable = "/media/lost/" + id + "/" + photo;
+
+test("public share metadata identifies the same photo without persisting its signature", async t => {
+  t.mock.method(globalThis, "fetch", async () => ok({ ...item, imageUrls: [{ image: signed }] }));
+  const result = await detail.fetchLostDetail(id);
+  assert.equal(result.post.image, "https://findmypet.platformholder.site" + stable);
+  assert.doesNotMatch(JSON.stringify(result), /X-Amz/);
+});
 const req = (init) => new NextRequest("https://site.invalid" + path + "?x=untrusted", init);
 const item = { title: "제목", description: "특징", missingAnimalStatus: "SEARCHING", imageUrls: [] };
 const ok = (data) => Response.json({ success: true, data });
@@ -92,6 +102,46 @@ test("the public header is bounded for long text and accepts only HTTPS pictures
     const value = detail.encodeLostResult(data);
     assert.ok(value.length <= 3072);
     assert.equal(detail.readLostResult(id, value).post.title, item.title);
+  }
+});
+
+test("photo refresh rechecks anonymous membership, coalesces only concurrent reads and rejects unsafe targets", async t => {
+  const { GET } = load("src/app/media/lost/[id]/[photo]/route.ts", {
+    "@/lib/lostDetail": detail, "@/lib/lostPhoto": load("src/lib/lostPhoto.ts"),
+  });
+  const request = new Request("https://site.invalid" + stable + "?target=https://other.invalid", { headers: { Cookie: "test=yes" } });
+  const read = (key = photo, postId = id) => GET(request, { params: Promise.resolve({ id: postId, photo: key }) });
+  let makeResponse;
+  const fetch = t.mock.method(globalThis, "fetch", async () => makeResponse());
+  assert.equal((await read("../")).status, 404);
+  assert.equal((await read(photo, "..")).status, 404);
+  assert.equal(fetch.mock.callCount(), 0);
+  const other = signed.replace(photo, photo.slice(0, -1) + "2");
+  makeResponse = () => ok({ ...item, imageUrls: [{ image: other }, { image: signed }] });
+  const results = await Promise.all([read(), read()]);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls[0].arguments[1].credentials, "omit");
+  for (const result of results) {
+    assert.equal(result.status, 307);
+    assert.equal(result.headers.get("location"), signed);
+    assert.match(result.headers.get("cache-control"), /no-store/);
+    assert.equal(result.headers.get("referrer-policy"), "no-referrer");
+  }
+  makeResponse = () => ok({ ...item, imageUrls: [{ image: signed + "2" }] });
+  assert.equal((await read()).headers.get("location"), signed + "2");
+  for (const image of [other, signed.replace("https:", "http:"), signed.replace("bucket.", "user@bucket."),
+      signed.replace(".site", ".site.other.invalid"), signed.replace("/post/", "/private/"), signed.split("?")[0]]) {
+    makeResponse = () => ok({ ...item, imageUrls: [{ image }] });
+    const res = await read();
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.has("location"), false);
+  }
+  for (const status of [401, 403, 404, 429, 503]) {
+    makeResponse = () => new Response(null, { status });
+    const res = await read();
+    assert.equal(res.status, status >= 429 ? 503 : 404);
+    assert.match(res.headers.get("cache-control"), /no-store/);
+    assert.equal(res.headers.has("location"), false);
   }
 });
 

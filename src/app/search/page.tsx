@@ -1,6 +1,7 @@
+import { lostPhotoSrc } from "@/lib/lostPhoto";
 import type { Metadata } from "next";
 import Link from "next/link";
-import Image from "next/image";
+import Image from "@/app/_components/lost/PostPhoto";
 import { BASE_URL } from "@/app/constant/api";
 import SearchBar from "@/app/_components/layout/SearchBar";
 import { formatKindLabel } from "@/lib/animalType";
@@ -136,7 +137,7 @@ export default async function SearchPage({ searchParams }: SearchProps) {
                     <div className="w-20 h-20 rounded shrink-0 relative bg-surface-canvas">
                       {item.thumbnail ? (
                         <Image
-                          src={item.thumbnail}
+                          src={item.type === "LOST" ? lostPhotoSrc(item.id, item.thumbnail) : item.thumbnail}
                           alt={item.title}
                           fill
                           sizes="80px"

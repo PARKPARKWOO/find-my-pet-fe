@@ -13,6 +13,7 @@ const serverPath = path.join(root, "src/lib/homeFeed.server.ts");
 const TEST_BASE_URL = "https://api.test.invalid/api/v1";
 
 const homeFeed = () => loadTypeScriptModule(homeFeedPath, {
+  "./lostPhoto": loadTypeScriptModule("src/lib/lostPhoto.ts"),
   "./shelterId": loadTypeScriptModule(path.join(path.dirname(homeFeedPath), "shelterId.ts")),
 });
 

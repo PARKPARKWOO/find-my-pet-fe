@@ -1,3 +1,4 @@
+import { sharePhotoSrc } from "./lostPhoto";
 import { z } from "zod";
 import { BASE_URL } from "@/app/constant/api";
 
@@ -43,13 +44,15 @@ function excerpt(text: string, limit: number) {
   return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : chars.join("");
 }
 
-export async function fetchLostDetail(id: string): Promise<LostResult> {
+type PublicPost = { state: "ready"; post: z.infer<typeof wirePost> } | Exclude<LostResult, { state: "ready" }>;
+
+export async function fetchPublicPost(id: string, forPhoto = false): Promise<PublicPost> {
   if (!isLostId(id)) return { state: "missing", id };
   try {
     const response = await fetch(BASE_URL + "/post/" + encodeURIComponent(id), {
       credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
     });
-    if (response.status === 404 ||
+    if ((forPhoto && (response.status === 401 || response.status === 403)) || response.status === 404 ||
         (response.status === 400 && (await response.json())?.code === "NOT_FOUND_POST")) {
       return { state: "missing", id };
     }
@@ -59,19 +62,25 @@ export async function fetchLostDetail(id: string): Promise<LostResult> {
     if (body?.success !== true || !parsed.success) return { state: "unavailable" };
     const post = parsed.data;
     if (post.id !== undefined && post.id !== id) return { state: "unavailable" };
-    return {
-      state: "ready",
-      id,
-      post: {
-        title: excerpt(post.title, 255),
-        description: excerpt(post.description, 220),
-        missingAnimalStatus: post.missingAnimalStatus,
-        image: post.imageUrls.map(({ image }) => publicPhoto(image)).find(Boolean) ?? null,
-      },
-    };
+    return { state: "ready", post };
   } catch {
     return { state: "unavailable" };
   }
+}
+
+export async function fetchLostDetail(id: string): Promise<LostResult> {
+  const result = await fetchPublicPost(id);
+  if (result.state !== "ready") return result;
+  const { post } = result;
+  return {
+    state: "ready", id,
+    post: {
+      title: excerpt(post.title, 255),
+      description: excerpt(post.description, 220),
+      missingAnimalStatus: post.missingAnimalStatus,
+      image: post.imageUrls.map(({ image }) => publicPhoto(sharePhotoSrc(id, image))).find(Boolean) ?? null,
+    },
+  };
 }
 
 // Keep the summary within the same request. An oversized photo URL or escaped

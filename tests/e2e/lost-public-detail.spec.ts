@@ -100,6 +100,51 @@ test.describe("optional phone", () => {
     await expect(page.getByText("E2E 작성자 1", { exact: true })).toBeVisible();
   }
 
+  test("expired photo recovers once, stays stable for sharing and printing, and stops after removal", async ({ page, request }) => {
+    await setScenario(request, "signed-photo");
+    await page.clock.install();
+    const stable = "/media/lost/" + id + "/00000000-0000-4000-8000-000000000001";
+    let calls = 0;
+    await page.route("**/media/lost/**", async route => {
+      calls++;
+      if (calls === 1) return route.fulfill({ status: 403 });
+      return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>' });
+    });
+    await showPost(page, { isMine: true, phoneNum: "" });
+    const photo = page.getByRole("img", { name: title + " 사진 1" });
+    await expect.poll(() => photo.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(20);
+    expect(calls).toBe(2);
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://findmypet.platformholder.site" + stable);
+    expect(await page.content()).not.toContain("X-Amz-");
+    await page.clock.fastForward(3601000);
+    await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+    await expect.poll(() => calls).toBe(3);
+    await page.getByRole("button", { name: "전단지 QR" }).click();
+    const flyer = page.getByRole("dialog").locator("img");
+    expect(await flyer.evaluate(el => (el as HTMLImageElement).src)).toBe(APP_ORIGIN + stable);
+    await expect.poll(() => flyer.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(20);
+    const res = await request.get(stable, { maxRedirects: 0 });
+    expect(res.status()).toBe(307);
+    expect(res.headers()["cache-control"]).toContain("no-store");
+    await setScenario(request, "default");
+    expect((await request.get(stable, { maxRedirects: 0 })).status()).toBe(404);
+  });
+
+  test("list hides signatures, stops retrying and recovers when back online", async ({ page, request }) => {
+    await setScenario(request, "signed-photo");
+    let failures = 0;
+    await page.route("**/media/lost/**", route => ++failures <= 2
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>' }));
+    const res = await page.goto("/lost");
+    expect(await res!.text()).not.toContain("X-Amz-");
+    await expect(page.locator("[data-photo-unavailable]").first()).toBeVisible();
+    expect(failures).toBe(2);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(page.locator('main img[src^="/media/lost/"]').first()).toBeVisible();
+    await expect(page.locator("[data-photo-unavailable]")).toHaveCount(0);
+  });
+
   test("empty contact links to the login-gated report form", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await showPost(page, { phoneNum: "", openChatUrl: " ", coordinate });

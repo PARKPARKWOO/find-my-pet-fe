@@ -1,7 +1,8 @@
 'use client'
 import { useEffect, useState } from "react"
 import { Card } from "../ui/card";
-import Image from "next/image";
+import PostPhoto from "../lost/PostPhoto";
+import { lostPhotoSrc } from "@/lib/lostPhoto";
 import { Badge } from "../ui/badge";
 import Link from "next/link";
 import CardSkeleton from "../skeleton/CardSkeleton";
@@ -25,7 +26,9 @@ interface IPost{
 
 export default function PostList(){
     const {toast} = useToast()
-    const [posts, setPosts] = useState([])
+    const [posts, setPosts] = useState<IPost[]>([])
+    const [failed, setFailed] = useState(false)
+    const [revision, setRevision] = useState(0)
     const [isLoading, setIsLoading] = useState(true);
     const onSubmit = async (post: IPost) => {
         const status = post.missingAnimalStatus === "SEARCHING" ? "FOUND" : "SEARCHING"
@@ -45,16 +48,27 @@ export default function PostList(){
       };
     
     useEffect(() => {
-        const getPosts = async() => {
-                setIsLoading(true)
-                await apiClient.get('/posts/mine')
-            .then((res) => {setPosts(res.data.data); setIsLoading(false)})
-        }
-        getPosts()
-        
-    }, [])
+        const controller = new AbortController()
+        const { signal } = controller
+        setFailed(false)
+        setIsLoading(true)
+        apiClient.get('/posts/mine', { signal, timeout: 10000 })
+          .then(({ data }) => {
+            if (signal.aborted) return
+            if (data?.success !== true || !Array.isArray(data.data)) throw new Error()
+            setPosts(data.data)
+          })
+          .catch(() => { if (!signal.aborted) setFailed(true) })
+          .finally(() => { if (!signal.aborted) setIsLoading(false) })
+        return () => controller.abort()
+    }, [revision])
 
-
+    if (failed) return (
+        <div role="alert" className="flex flex-wrap items-center gap-2">
+            작성한 글을 확인하지 못했어요. 다시 등록하기 전에 목록을 확인해 주세요.
+            <Button onClick={() => setRevision(value => value + 1)}>다시 불러오기</Button>
+        </div>
+    )
     if(isLoading === true) return (
         <div className="flex justify-between w-full flex-wrap gap-6">
             <CardSkeleton/>
@@ -71,10 +85,10 @@ export default function PostList(){
                     return (
                         
                             <Card className="h-[300px] sm:w-[250px] w-full hover:cursor-pointer" key={post.id}>
-                                <Link href={`lost/${post.id}`}>
+                                <Link href={`/lost/${post.id}`}>
                                     <div className="h-[200px] rounded-md flex justify-center relative">
                                         {
-                                            post.thumbnail ? <Image src={post.thumbnail} layout="fill" alt="abandonment pet image" className="rounded-t-lg object-cover" /> :  <div className="flex justify-center items-center font-bold">NO IMAGE</div>
+                                            post.thumbnail ? <PostPhoto src={lostPhotoSrc(post.id, post.thumbnail)} fill sizes="250px" alt={`${post.title} 사진`} className="rounded-t-lg object-cover" /> :  <div className="flex justify-center items-center font-bold">NO IMAGE</div>
                                         }
                                     </div>
                                 </Link>
