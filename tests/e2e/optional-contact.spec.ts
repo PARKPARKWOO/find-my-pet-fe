@@ -135,8 +135,8 @@ test("등록 제한과 불확실한 응답에서 초안과 사진을 지키고 �
   const form = await fillRegistration(page, "실종");
   const description = form.getByLabel("상세 설명");
   const submit = form.getByRole("button", { name: "등록하기" });
-  await form.locator('input[type="file"]').setInputFiles({ ...testPhoto, name: "bad.heic" });
-  await expect(form.getByRole("alert")).toContainText("JPG");
+  await form.locator('input[type="file"]').setInputFiles({ ...testPhoto, name: "empty.png", buffer: Buffer.alloc(0) });
+  await expect(form.getByRole("alert")).toContainText("파일이 비어");
   await expect(submit).toBeDisabled();
   await form.getByRole("button", { name: "추가하지 않고 계속하기" }).click();
   const long = "강".repeat(447);
