@@ -171,10 +171,12 @@ test.describe("optional phone", () => {
     const reports: unknown[] = [];
     let signedIn = true;
     let refuse = true;
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
     let reads = 0;
     page.on("request", request => { if (request.url() === endpoint && request.method() === "GET") reads++; });
     for (const url of [api + "/api/v1/user/me", api + "/api/v1/auth/token/revoke", endpoint + "/sighting", endpoint + "/sightings"]) {
-      await page.route(url, route => {
+      await page.route(url, async route => {
         const request = route.request();
         if (request.method() === "OPTIONS") return route.fulfill({ headers, status: 204 });
         const ok = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
@@ -187,6 +189,7 @@ test.describe("optional phone", () => {
         if (url.endsWith("/revoke")) signedIn = false;
         else if (refuse) {
           refuse = false;
+          await held;
           return route.fulfill({ headers, status: 403, json: { success: false } });
         } else reports.push(request.postDataJSON());
         return ok(null);
@@ -198,11 +201,15 @@ test.describe("optional phone", () => {
     await page.locator("#sightings input").fill("공원 방향");
     const send = page.getByRole("button", { name: "제보하기", exact: true });
     await send.click();
-    await expect(page.getByText("목격 제보 등록 실패")).toBeVisible();
+    await expect(send).toBeDisabled(); // A second tap would report it twice.
+    release();
+    const unsure = page.getByText("등록됐는지 확인하지 못했어요. 다시 보내기 전에 아래 목록을 확인해 주세요.");
+    await expect(unsure).toBeVisible();
     await page.waitForLoadState("networkidle");
     await expect(page.locator("#sightings input")).toHaveValue("공원 방향");
     await send.click();
     await expect.poll(() => reports).toEqual([{ lat: 37.1, lng: 127.2, note: "공원 방향" }]);
+    await expect(unsure).toHaveCount(0);
     if (productionBuild) expect(reads).toBe(1);
     await page.getByRole("button", { name: "내 계정 메뉴" }).click();
     await page.getByRole("button", { name: "로그아웃" }).click();

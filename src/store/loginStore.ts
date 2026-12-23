@@ -13,9 +13,12 @@ interface ILogin {
   revision: number;
   /** AuthQueryCapture checks the session again whenever this changes. */
   requests: number;
-  beginCheck: () => number;
+  /** Pass true when another tab reported a change: this page may show someone else's view. */
+  beginCheck: (reported?: boolean) => number;
   finishCheck: (epoch: number, profile: Profile | null, unverified?: boolean) => void;
   requestCheck: (epoch?: number) => void;
+  /** The server did not confirm the logout, so the visitor may still be logged in. */
+  doubtLogout: () => void;
   expire: (epoch: number) => void;
   setLogout: () => void;
 }
@@ -32,6 +35,8 @@ function identify({ id, email, role }: Profile) {
 const useIsLoginStore = create<ILogin>((set, get) => {
   let owner = "";
   let checked = false;
+  let doubtful = false;
+  let asked = false; // The member pressed a button to start the check that is running.
   const guest = { isLogin: false, profile: null, suspended: false, unverified: false };
   return {
     ...guest,
@@ -39,22 +44,30 @@ const useIsLoginStore = create<ILogin>((set, get) => {
     epoch: 0,
     revision: 0,
     requests: 0,
-    beginCheck() {
+    beginCheck(reported = false) {
+      if (reported) checked = true;
+      const { unverified } = get(); // Still true while asking again.
       const epoch = get().epoch + 1;
-      set({ ...guest, epoch, resolved: false, suspended: !!owner });
+      set({ ...guest, epoch, resolved: false, suspended: !!owner, unverified });
       return epoch;
     },
     finishCheck(epoch, profile, unverified = false) {
       if (get().epoch !== epoch) return;
-      // The first answer belongs to the cookie this page already loaded with.
-      const first = !checked;
-      checked = true;
+      // After an unconfirmed logout a refusal can be part of the same failure.
+      // Take it for a logout only when the member asked for this check.
+      if (profile || (asked && !unverified)) doubtful = false;
+      asked = false;
+      const unsure = unverified || doubtful;
       if (!profile) {
-        set({ ...guest, resolved: true, suspended: !!owner, unverified });
+        // Without an answer, the next one is still the first.
+        if (!unverified) checked = true;
+        set({ ...guest, resolved: true, suspended: !!owner, unverified: unsure });
         return;
       }
       const next = identify(profile);
-      const changed = !first && (!next || next !== owner);
+      // The first answer belongs to the cookie this page already loaded with.
+      const changed = checked && (!next || next !== owner);
+      checked = true;
       owner = next;
       set({
         profile, isLogin: true, resolved: true, suspended: false, unverified: false,
@@ -65,7 +78,13 @@ const useIsLoginStore = create<ILogin>((set, get) => {
     // giving up a page someone may still be writing on.
     requestCheck(epoch) {
       if (epoch !== undefined && (get().epoch !== epoch || !get().isLogin)) return;
+      asked = epoch === undefined;
       set({ requests: get().requests + 1 });
+    },
+    doubtLogout() {
+      doubtful = true;
+      asked = false;
+      set({ unverified: true, requests: get().requests + 1 });
     },
     expire(epoch) {
       if (get().epoch !== epoch || !get().isLogin) return;
@@ -74,6 +93,7 @@ const useIsLoginStore = create<ILogin>((set, get) => {
     setLogout() {
       owner = "";
       checked = true;
+      doubtful = false;
       set({ ...guest, resolved: true, epoch: get().epoch + 1, revision: get().revision + 1 });
     },
   };

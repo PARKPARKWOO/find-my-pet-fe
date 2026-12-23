@@ -10,6 +10,7 @@ import { KakaoLoginDialog } from "../KakaoLoginDialog";
 import { Button } from "../ui/button";
 import NotificationBell from "@/app/_components/notification/NotificationBell";
 import { requestLogout } from "@/lib/auth";
+import { signalSession } from "@/lib/sessionSync";
 import { SITE_NAVIGATION } from "@/lib/siteNavigation";
 import useIsLoginStore from "@/store/loginStore";
 import { useToast } from "@/hooks/use-toast";
@@ -22,24 +23,36 @@ const MOBILE_NAVIGATION = [
 export default function Navigation() {
   const router = useRouter();
   const isLogin = useIsLoginStore((state) => state.isLogin);
+  const resolved = useIsLoginStore((state) => state.resolved);
+  const unverified = useIsLoginStore((state) => state.unverified);
+  const revision = useIsLoginStore((state) => state.revision);
   const setLogout = useIsLoginStore((state) => state.setLogout);
+  const requestCheck = useIsLoginStore((state) => state.requestCheck);
+  const doubtLogout = useIsLoginStore((state) => state.doubtLogout);
   const [ending, setEnding] = useState(false);
-  const { toast } = useToast();
+  const { toast, dismiss } = useToast();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const closeMenu = () => setIsMenuOpen(false);
   const handleLogout = async () => {
     // HttpOnly 쿠키는 JS 로 못 지운다 → revoke API 로 서버가 쿠키/Redis 정리.
     if (ending) return;
+    dismiss(); // The notice of an earlier attempt must not outlive a logout that works.
     setEnding(true);
     setLogout();
     const revoked = await requestLogout();
     setEnding(false);
-    if (!revoked) toast({
-      variant: "destructive",
-      title: "서버에서 로그아웃을 확인하지 못했어요.",
-      description: "공용 기기라면 페이지를 새로고침한 뒤 다시 로그아웃해 주세요.",
-    });
+    if (!revoked) {
+      // The session may still be alive. Every tab asks again instead of looking logged out.
+      signalSession("doubt");
+      doubtLogout();
+      toast({
+        variant: "destructive",
+        duration: 10_000,
+        title: "로그아웃을 확인하지 못했어요.",
+        description: "아직 로그인되어 있을 수 있어요. 공용 기기라면 로그인 상태를 확인하고 다시 로그아웃해 주세요.",
+      });
+    }
     router.replace("/");
   };
 
@@ -90,7 +103,7 @@ export default function Navigation() {
           <div className="hidden md:block">{registerCta()}</div>
           {isLogin ? (
             <>
-              <NotificationBell />
+              <NotificationBell key={revision} />
               <Popover>
                 <PopoverTrigger asChild>
                   <button type="button" className="rounded-full" aria-label="내 계정 메뉴">
@@ -116,8 +129,21 @@ export default function Navigation() {
               </Popover>
             </>
           ) : (
+            // One button for every state: a check must not close an open login window or take the focus away.
             <KakaoLoginDialog>
-              <Button variant="outline" disabled={ending}>{ending ? "로그아웃 중…" : "로그인"}</Button>
+              <Button
+                variant="outline"
+                className={unverified ? "px-3" : undefined}
+                disabled={ending}
+                {...(unverified && { "aria-busy": !resolved, "aria-haspopup": undefined, "aria-expanded": undefined })}
+                onClick={(event) => {
+                  if (!unverified) return;
+                  event.preventDefault(); // Ask the server instead of opening the login window.
+                  if (resolved) requestCheck();
+                }}
+              >
+                {ending ? "로그아웃 중…" : !unverified ? "로그인" : resolved ? "로그인 확인" : "확인 중…"}
+              </Button>
             </KakaoLoginDialog>
           )}
           <button

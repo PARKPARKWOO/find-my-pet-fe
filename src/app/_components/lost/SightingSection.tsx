@@ -5,6 +5,7 @@ import { Map, MapMarker, CustomOverlayMap } from "react-kakao-maps-sdk";
 import apiClient from "@/lib/api";
 import { formatDateToKorean } from "@/lib/utils";
 import useIsLoginStore from "@/store/loginStore";
+import { useToast } from "@/hooks/use-toast";
 
 interface Sighting {
   id: string;
@@ -25,8 +26,11 @@ interface Props {
 
 export default function SightingSection({ postId, center }: Props) {
   const isLogin = useIsLoginStore((state) => state.isLogin);
+  const { toast, dismiss } = useToast();
   const [sightings, setSightings] = useState<Sighting[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [unreadable, setUnreadable] = useState(false);
+  const [sending, setSending] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -37,8 +41,10 @@ export default function SightingSection({ postId, center }: Props) {
     try {
       const res = await apiClient.get(`/post/${postId}/sightings`);
       setSightings(res.data?.data ?? []);
+      setUnreadable(false);
     } catch {
       setSightings([]);
+      setUnreadable(true);
     } finally {
       setIsLoading(false);
     }
@@ -69,7 +75,9 @@ export default function SightingSection({ postId, center }: Props) {
   };
 
   const submit = async () => {
-    if (!pendingPos) return;
+    if (!pendingPos || sending) return;
+    setError(null);
+    setSending(true);
     try {
       await apiClient.post(`/post/${postId}/sighting`, {
         lat: pendingPos.lat,
@@ -79,16 +87,27 @@ export default function SightingSection({ postId, center }: Props) {
       setFormOpen(false);
       setPendingPos(null);
       setNote("");
-      await load();
-    } catch (e) {
-      console.error(e);
-      setError("목격 제보 등록 실패");
+    } catch {
+      setError("등록됐는지 확인하지 못했어요. 다시 보내기 전에 아래 목록을 확인해 주세요.");
     }
+    await load(); // Shows what the server really saved.
+    setSending(false);
   };
 
   const remove = async (s: Sighting) => {
     if (!confirm("제보를 삭제할까요?")) return;
-    await apiClient.delete(`/sighting/${s.id}`);
+    setError(null);
+    dismiss();
+    try {
+      await apiClient.delete(`/sighting/${s.id}`);
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "삭제 결과를 확인하지 못했어요.",
+        description: "새로고침해 목록을 확인해 주세요.",
+      });
+      return;
+    }
     await load();
   };
 
@@ -101,7 +120,7 @@ export default function SightingSection({ postId, center }: Props) {
             이 아이를 어디선가 보셨다면 위치를 찍어주세요. 보호자가 바로 볼 수 있어요.
           </p>
         </div>
-        <div className="text-sm text-content-secondary">{sightings.length}건</div>
+        {!unreadable && <div className="text-sm text-content-secondary">{sightings.length}건</div>}
       </div>
 
       <div className="mb-3">
@@ -131,7 +150,8 @@ export default function SightingSection({ postId, center }: Props) {
             <button
               type="button"
               onClick={submit}
-              className="px-3 py-1 bg-forest text-content-inverse rounded text-xs"
+              disabled={sending}
+              className="px-3 py-1 bg-forest text-content-inverse rounded text-xs disabled:opacity-60"
             >
               제보하기
             </button>
@@ -152,7 +172,7 @@ export default function SightingSection({ postId, center }: Props) {
 
       {!isLoading && sightings.length === 0 ? (
         <div className="text-sm text-content-muted py-4 text-center border-dashed border-2 rounded">
-          아직 목격 제보가 없습니다.
+          {unreadable ? "목격 제보를 불러오지 못했어요. 새로고침해 주세요." : "아직 목격 제보가 없습니다."}
         </div>
       ) : (
         <>

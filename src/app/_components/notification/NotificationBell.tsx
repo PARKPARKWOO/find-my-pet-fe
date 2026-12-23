@@ -28,6 +28,7 @@ export default function NotificationBell() {
   const router = useRouter();
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<NotificationItem[]>([]);
+  const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
 
   const fetchUnread = async () => {
@@ -45,8 +46,10 @@ export default function NotificationBell() {
         params: { pageSize: 5, pageOffset: 0 },
       });
       setItems(res.data?.data ?? []);
+      setFailed(false);
     } catch {
       setItems([]);
+      setFailed(true);
     }
   };
 
@@ -120,7 +123,7 @@ export default function NotificationBell() {
         </div>
         {items.length === 0 ? (
           <div className="p-6 text-center text-sm text-content-muted">
-            새 알림이 없습니다.
+            {failed ? "알림을 불러오지 못했어요." : "새 알림이 없습니다."}
           </div>
         ) : (
           <ul className="max-h-[360px] overflow-y-auto">

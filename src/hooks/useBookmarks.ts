@@ -53,8 +53,12 @@ export function useBookmarks() {
         return;
       }
       setItems(items.filter(item => item.id !== id));
-      lock.current = false;
-      setBusy(false);
+      // Another button takes this place at once. Keep it off for the second click of a double-click.
+      setTimeout(() => {
+        if (signal.aborted) return;
+        lock.current = false;
+        setBusy(false);
+      }, 500);
       return true;
     } catch {
       if (signal.aborted) return;

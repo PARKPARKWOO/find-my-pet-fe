@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Map, MapMarker, CustomOverlayMap } from "react-kakao-maps-sdk";
 import apiClient from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 
 type FlyerStatus = "POSTED" | "COLLECTED";
 type FlyerVisibility = "PRIVATE" | "PUBLIC";
@@ -26,8 +27,11 @@ export default function FlyerManagementSection({
   postId: string;
   center: { lat: number; lng: number };
 }) {
+  const { toast, dismiss } = useToast();
   const [flyers, setFlyers] = useState<FlyerLocation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [unreadable, setUnreadable] = useState(false);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [openNoteForm, setOpenNoteForm] = useState(false);
@@ -37,8 +41,10 @@ export default function FlyerManagementSection({
     try {
       const res = await apiClient.get(`/post/${postId}/flyers`);
       setFlyers(res.data?.data ?? []);
+      setUnreadable(false);
     } catch {
-      setError("전단지 목록을 불러오지 못했습니다.");
+      setFlyers([]);
+      setUnreadable(true);
     } finally {
       setIsLoading(false);
     }
@@ -67,7 +73,9 @@ export default function FlyerManagementSection({
   };
 
   const confirmAdd = async () => {
-    if (!pendingPos) return;
+    if (!pendingPos || sending) return;
+    setError(null);
+    setSending(true);
     try {
       await apiClient.post(`/post/${postId}/flyer`, {
         lat: pendingPos.lat,
@@ -77,28 +85,42 @@ export default function FlyerManagementSection({
       setOpenNoteForm(false);
       setPendingPos(null);
       setNote("");
-      await load();
     } catch {
-      setError("전단지 등록 실패");
+      setError("등록됐는지 확인하지 못했어요. 다시 보내기 전에 아래 목록을 확인해 주세요.");
     }
+    await load(); // Shows what the server really saved.
+    setSending(false);
   };
 
-  const toggleStatus = async (flyer: FlyerLocation) => {
+  const change = async (send: () => Promise<unknown>) => {
+    setError(null);
+    dismiss();
+    try {
+      await send();
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "변경 결과를 확인하지 못했어요.",
+        description: "새로고침해 목록을 확인해 주세요.",
+      });
+      return;
+    }
+    await load();
+  };
+
+  const toggleStatus = (flyer: FlyerLocation) => {
     const next: FlyerStatus = flyer.status === "POSTED" ? "COLLECTED" : "POSTED";
-    await apiClient.patch(`/flyer/${flyer.id}/status`, null, { params: { status: next } });
-    await load();
+    return change(() => apiClient.patch(`/flyer/${flyer.id}/status`, null, { params: { status: next } }));
   };
 
-  const toggleVisibility = async (flyer: FlyerLocation) => {
+  const toggleVisibility = (flyer: FlyerLocation) => {
     const next: FlyerVisibility = flyer.visibility === "PRIVATE" ? "PUBLIC" : "PRIVATE";
-    await apiClient.patch(`/flyer/${flyer.id}/visibility`, null, { params: { visibility: next } });
-    await load();
+    return change(() => apiClient.patch(`/flyer/${flyer.id}/visibility`, null, { params: { visibility: next } }));
   };
 
   const remove = async (flyer: FlyerLocation) => {
     if (!confirm("이 전단지를 삭제할까요?")) return;
-    await apiClient.delete(`/flyer/${flyer.id}`);
-    await load();
+    await change(() => apiClient.delete(`/flyer/${flyer.id}`));
   };
 
   return (
@@ -110,9 +132,11 @@ export default function FlyerManagementSection({
             뿌린 위치를 기록해두고 회수할 때 편하게 찾으세요.
           </p>
         </div>
-        <div className="text-sm font-semibold text-content-secondary">
-          {flyers.length === 0 ? "0개" : `${collectedCount} / ${flyers.length} 회수`}
-        </div>
+        {!unreadable && (
+          <div className="text-sm font-semibold text-content-secondary">
+            {flyers.length === 0 ? "0개" : `${collectedCount} / ${flyers.length} 회수`}
+          </div>
+        )}
       </div>
 
       <div className="flex gap-2 mb-3">
@@ -140,7 +164,8 @@ export default function FlyerManagementSection({
             <button
               type="button"
               onClick={confirmAdd}
-              className="px-3 py-1 bg-forest text-content-inverse rounded text-xs"
+              disabled={sending}
+              className="px-3 py-1 bg-forest text-content-inverse rounded text-xs disabled:opacity-60"
             >
               등록
             </button>
@@ -161,7 +186,7 @@ export default function FlyerManagementSection({
 
       {!isLoading && flyers.length === 0 ? (
         <div className="text-sm text-content-muted py-4 text-center border-dashed border-2 rounded">
-          아직 등록된 전단지가 없습니다.
+          {unreadable ? "전단지 목록을 불러오지 못했어요. 새로고침해 주세요." : "아직 등록된 전단지가 없습니다."}
         </div>
       ) : (
         <>

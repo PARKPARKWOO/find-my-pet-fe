@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Fragment, type ReactNode } from "react";
+import { Activity, Fragment, useState, type ReactNode } from "react";
 import { Button } from "@/app/_components/ui/button";
 import useIsLoginStore from "@/store/loginStore";
 
@@ -12,7 +12,10 @@ export function ViewerBoundary({ children }: { children: ReactNode }) {
 
 export function SessionBoundary({ children, draft = false }: { children: ReactNode; draft?: boolean }) {
   const { isLogin, revision, suspended } = useIsLoginStore();
-  const keepDraft = draft && suspended;
+  // Only a page that was on screen can hold something the member wrote.
+  const [shown, setShown] = useState(-1);
+  if (isLogin && shown !== revision) setShown(revision);
+  const keepDraft = draft && suspended && shown === revision;
   return (
     <>
       {!isLogin && <SessionNotice keepDraft={keepDraft} />}

@@ -20,10 +20,18 @@ function SavedPosts() {
   const [notice, setNotice] = useState("");
   const loading = !items && !error;
 
-  async function remove(item: Bookmark) {
-    if (!await toggle(item.id, item.missingAnimalStatus)) return;
-    // The pressed button disappears with its row.
-    setNotice(`${item.title || "실종 소식"} 글을 즐겨찾기에서 해제했어요.`);
+  async function remove(item: Bookmark, row: HTMLElement | null) {
+    const near = row?.nextElementSibling ?? row?.previousElementSibling;
+    setNotice("");
+    if (await toggle(item.id, item.missingAnimalStatus)) {
+      setNotice(`${item.title || "실종 소식"} 글을 즐겨찾기에서 해제했어요.`);
+      // The pressed button disappears with its row. Stay where the member is reading.
+      if (near instanceof HTMLElement) {
+        near.focus({ preventScroll: true });
+        return;
+      }
+    }
+    // The list is empty, or a failure replaced it with a message under this heading.
     heading.current?.focus();
   }
 
@@ -36,14 +44,14 @@ function SavedPosts() {
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
           {error}
-          <Button type="button" variant="outline" onClick={reload}>다시 확인</Button>
+          <Button type="button" variant="outline" onClick={() => { heading.current?.focus(); reload(); }}>다시 확인</Button>
         </div>
       )}
       {items?.length === 0 && <p className="text-sm text-content-muted">즐겨찾기한 글이 없어요.</p>}
       {!!items?.length && (
         <ul aria-busy={busy} className="divide-y rounded-xl border bg-surface-raised">
           {items.map(item => (
-            <li key={item.id} className="flex items-center gap-3 p-3">
+            <li key={item.id} tabIndex={-1} className="flex items-center gap-3 p-3 focus:outline-none">
               <Link href={`/lost/${item.id}`} prefetch={false} className="min-w-0 flex-1 space-y-1 hover:underline">
                 <span className="block text-xs text-content-secondary">{statusLabels[item.missingAnimalStatus]}</span>
                 <span className="line-clamp-2 break-words text-sm font-medium">{item.title || "실종 소식"}</span>
@@ -52,7 +60,7 @@ function SavedPosts() {
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => remove(item)}
+                onClick={event => remove(item, event.currentTarget.closest("li"))}
                 aria-label={`${item.title || "실종 소식"} 즐겨찾기 해제`}
                 className="h-11 shrink-0 px-3 text-xs"
               >

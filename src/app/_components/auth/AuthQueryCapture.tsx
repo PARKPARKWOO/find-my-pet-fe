@@ -19,16 +19,16 @@ const currentUser = z.object({
 
 export default function AuthQueryCapture() {
   useEffect(() => {
-    const { beginCheck, finishCheck, expire, setLogout } = useIsLoginStore.getState();
+    const { beginCheck, finishCheck, expire, setLogout, doubtLogout } = useIsLoginStore.getState();
     let request: AbortController | undefined;
     let doubting = false;
 
     // `keep` leaves the page as it is until the server confirms the session ended.
-    const check = async ({ callback = false, keep = false } = {}) => {
+    const check = async ({ callback = false, keep = false, reported = false } = {}) => {
       request?.abort();
       request = new AbortController();
       const { signal } = request;
-      const epoch = keep ? useIsLoginStore.getState().epoch : beginCheck();
+      const epoch = keep ? useIsLoginStore.getState().epoch : beginCheck(reported);
       const stale = () => signal.aborted || useIsLoginStore.getState().epoch !== epoch;
       // Strict Mode can tear down the first effect immediately. Avoid two
       // simultaneous probes while the gateway might rotate a cookie.
@@ -52,8 +52,10 @@ export default function AuthQueryCapture() {
       if (signal === "logout") {
         request?.abort();
         setLogout();
+      } else if (signal === "doubt") {
+        doubtLogout();
       } else {
-        void check();
+        void check({ reported: true });
       }
     });
     const stopRequests = useIsLoginStore.subscribe((state, previous) => {

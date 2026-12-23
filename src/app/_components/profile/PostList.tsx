@@ -9,8 +9,7 @@ import CardSkeleton from "../skeleton/CardSkeleton";
 import apiClient from "@/lib/api";
 import { formatDateToKorean } from "@/lib/utils";
 import { Button } from "../ui/button";
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog";
-import { Label } from "../ui/label";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 
 interface IPost{
@@ -30,22 +29,29 @@ export default function PostList(){
     const [failed, setFailed] = useState(false)
     const [revision, setRevision] = useState(0)
     const [isLoading, setIsLoading] = useState(true);
-    const onSubmit = async (post: IPost) => {
-        const status = post.missingAnimalStatus === "SEARCHING" ? "FOUND" : "SEARCHING"
+    // Decided when the dialog opens, so that a late answer cannot turn the question around.
+    const [target, setTarget] = useState<"FOUND" | "SEARCHING">("FOUND")
+    const onSubmit = async (post: IPost, status: typeof target) => {
         const queryParams = new URLSearchParams({
             postId: post.id,
             missingAnimalStatus: status
           });
 
-        await apiClient.patch(
-          `/post/renewal-status?${queryParams.toString()}`)
-        .then(() => { 
+        try {
+            await apiClient.patch(`/post/renewal-status?${queryParams.toString()}`)
+        } catch {
             toast({
-              title: "수정 완료",
-              description: "상태가 수정되었습니다.",
+              variant: "destructive",
+              title: "상태가 바뀌었는지 확인하지 못했어요.",
+              description: "잠시 후 다시 시도해 주세요.",
             })
-            setRevision(value => value + 1)
-        })  
+            return
+        }
+        setPosts(list => list.map(item => item.id === post.id ? { ...item, missingAnimalStatus: status } : item))
+        toast({
+          title: "수정 완료",
+          description: status === "FOUND" ? "완료 상태로 바꿨어요." : "실종 상태로 바꿨어요.",
+        })
       };
     
     useEffect(() => {
@@ -83,7 +89,7 @@ export default function PostList(){
                 posts.map((post:IPost) => {
                     return (
                         
-                            <Card className="h-[300px] sm:w-[250px] w-full hover:cursor-pointer" key={post.id}>
+                            <Card className="min-h-[300px] sm:w-[250px] w-full hover:cursor-pointer" key={post.id}>
                                 <Link href={`/lost/${post.id}`}>
                                     <div className="h-[200px] rounded-md flex justify-center relative">
                                         {
@@ -92,7 +98,7 @@ export default function PostList(){
                                     </div>
                                 </Link>
                                 <div className="p-2">
-                                    <div className="flex gap-1 my-2 text-sm">
+                                    <div className="my-2 text-sm [overflow-wrap:anywhere]">
                                         {post.title}
                                     </div>
                                     <div className="flex justify-between">
@@ -101,17 +107,20 @@ export default function PostList(){
                                         </Badge>
                                         <Dialog>
                                             <DialogTrigger asChild>
-                                                <Button className="text-xs" onClick={(event) => {event.stopPropagation();}}>상태 변경</Button>
+                                                <Button className="text-xs" onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    setTarget(post.missingAnimalStatus === "FOUND" ? "SEARCHING" : "FOUND");
+                                                }}>상태 변경</Button>
                                             </DialogTrigger>
                                             <DialogContent className="sm:max-w-[425px]">
                                                 <DialogHeader>
                                                 <DialogTitle>상태 변경</DialogTitle>
                                                 </DialogHeader>
-                                                    <Label htmlFor="name" className="text-left">
-                                                    {post.missingAnimalStatus === "SEARCHING" ? "완료 상태로 변경하시겠습니까?" : "실종 상태로 변경하시겠습니까?"}
-                                                    </Label>
-                                                <DialogClose className="flex justify-end">
-                                                <Button type="submit" onClick={() => onSubmit(post)}>변경</Button>
+                                                <DialogDescription className="font-medium leading-none text-foreground">
+                                                {target === "FOUND" ? "완료 상태로 변경하시겠습니까?" : "실종 상태로 변경하시겠습니까?"}
+                                                </DialogDescription>
+                                                <DialogClose asChild>
+                                                <Button type="button" className="justify-self-end" onClick={() => onSubmit(post, target)}>변경</Button>
                                                 </DialogClose>
                                             </DialogContent>
                                         </Dialog>

@@ -73,7 +73,16 @@ export default function LostDetail({ params, summary }: { params: { id: string }
   }, [params.id])
 
   const removePost = async (id:string) => {
-    await apiClient.delete(`/post/${id}`)
+    try {
+      await apiClient.delete(`/post/${id}`)
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "삭제됐는지 확인하지 못했어요.",
+        description: "새로고침한 뒤에도 글이 보이면 다시 시도해 주세요.",
+      })
+      return
+    }
     toast({
       title: "삭제 완료",
       description: "실종 게시글이 삭제되었습니다.",

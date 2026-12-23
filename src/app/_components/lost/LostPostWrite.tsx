@@ -10,12 +10,9 @@ export function usePostWrite() {
   const [problem, setProblem] = useState<WriteProblem | null>(null);
 
   async function save(send: () => Promise<AxiosResponse<unknown>>) {
+    const before = useIsLoginStore.getState();
     // Also guard synchronous submits before React paints the disabled button.
-    const current = () => {
-      const session = useIsLoginStore.getState();
-      return session.isLogin && session.revision === revision;
-    };
-    if (locked.current || !current()) return false;
+    if (locked.current || !before.isLogin || before.revision !== revision) return false;
     locked.current = true;
     setPending(true);
     setProblem(null);
@@ -27,7 +24,12 @@ export function usePostWrite() {
       const response = isAxiosError(error) ? error.response : undefined;
       issue = writeProblem(response?.status, response?.data);
     }
-    if (!issue && current()) return true; // Stay locked during success navigation.
+    const session = useIsLoginStore.getState();
+    // A check that overlapped the renewal of the login can hide the form of the same member meanwhile.
+    if (!issue && session.revision === revision) {
+      if (!session.isLogin) session.requestCheck();
+      return true; // Stay locked during success navigation.
+    }
     if (!issue) issue = writeProblem(undefined, null);
     setProblem(issue);
     locked.current = false;
