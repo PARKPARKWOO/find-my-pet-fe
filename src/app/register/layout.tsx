@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SessionBoundary } from "@/app/_components/auth/SessionBoundary";
 
 // 등록 폼의 noindex를 읽도록 robots.txt에서 접근을 허용한다.
 export const metadata: Metadata = {
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <SessionBoundary draft>{children}</SessionBoundary>;
 }

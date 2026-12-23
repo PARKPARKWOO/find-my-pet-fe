@@ -30,7 +30,7 @@ import { formatTimeToISOString } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
-import LocalStorage from "@/lib/localStorage";
+import useIsLoginStore from "@/store/loginStore";
 import BreedSelect from "@/app/_components/BreedSelect";
 import { ANIMAL_TYPE_LABEL, ANIMAL_TYPES } from "@/lib/animalType";
 import {
@@ -45,6 +45,7 @@ import {
 } from "@/app/_components/lost/lostFormSchema";
 
 export default function LostPetRegister() {
+  const isAdmin = useIsLoginStore(state => state.profile?.role === "ROLE_ADMIN");
   const router = useRouter()
   const {toast} = useToast()
   const form = useForm<z.input<typeof formSchema>, unknown, z.output<typeof formSchema>>({
@@ -169,7 +170,7 @@ export default function LostPetRegister() {
                 </FormItem>
               )}
             />
-            {LocalStorage.getItem('role')?.replace(/"/g, '') === 'ROLE_ADMIN' &&
+            {isAdmin &&
             <FormField
               control={form.control}
               name="customNickname"

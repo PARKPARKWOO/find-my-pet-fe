@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SessionBoundary } from "@/app/_components/auth/SessionBoundary";
 
 /**
  * 로그인한 사용자 개인 화면 — 검색 색인 대상이 아니다.
@@ -12,5 +13,5 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <div className="w-full flex">{children}</div>;
+  return <SessionBoundary><div className="w-full flex">{children}</div></SessionBoundary>;
 }

@@ -113,7 +113,7 @@ export default function LostDetail({ params, summary }: { params: { id: string }
           </Button>
         </Link>
         <div className="flex flex-wrap justify-end gap-2 items-center">
-          {!post.isMine && <BookmarkButton postId={params.id} />}
+          {!post.isMine && <BookmarkButton postId={params.id} status={post.missingAnimalStatus} />}
           {chat.startsWith("https://open.kakao.com/") && (
             <Button asChild className="flex gap-2 items-center">
               <a target="_blank" rel="noopener noreferrer" href={chat}>

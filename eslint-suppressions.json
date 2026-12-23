@@ -1,9 +1,4 @@
 {
-  "src/app/_components/lost/BookmarkButton.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/app/_components/lost/FlyerManagementSection.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1

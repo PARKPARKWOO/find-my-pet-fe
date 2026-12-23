@@ -1,4 +1,5 @@
 import { BASE_URL } from "@/app/constant/api";
+import useIsLoginStore from "@/store/loginStore";
 import axios, { AxiosInstance, AxiosResponse } from "axios";
 
 /**
@@ -13,8 +14,6 @@ import axios, { AxiosInstance, AxiosResponse } from "axios";
  * - 그럼에도 401/403 이 올라오면 = 미인증(또는 refresh 만료로 게이트웨이 회전 실패).
  *   자체 재발급 없이 전역 로그아웃 상태로 정리한다.
  */
-export const UNAUTHORIZED_EVENT = "fmp:auth:unauthorized";
-
 const apiClient: AxiosInstance = axios.create({
   baseURL: BASE_URL,
   timeout: 5000,
@@ -24,20 +23,21 @@ const apiClient: AxiosInstance = axios.create({
   },
 });
 
-// 응답 인터셉터 — 401/403 은 게이트웨이가 회전까지 시도한 뒤의 최종 미인증 상태.
-// 여기서 reissue 를 하지 않고(게이트웨이가 담당), 로그인 중이었다면 세션 만료로 보고 전역에 알린다.
+// Never send a session marker to the server. Late 401s from the previous
+// account must not end a freshly verified session.
+const requestEpoch = new WeakMap<object, number>();
+apiClient.interceptors.request.use(config => {
+  requestEpoch.set(config, useIsLoginStore.getState().epoch);
+  return config;
+}, (error: unknown) => { throw error; }, { synchronous: true });
+
 apiClient.interceptors.response.use(
   (response: AxiosResponse) => response,
   (error) => {
     const status = error?.response?.status;
-    if ((status === 401 || status === 403) && typeof window !== "undefined") {
-      // 프로필 캐시가 있었다 = 로그인 상태였다 → 세션 만료. (미로그인 사용자의 /user/me 401 은 무시)
-      if (window.localStorage.getItem("email")) {
-        window.localStorage.removeItem("email");
-        window.localStorage.removeItem("name");
-        window.localStorage.removeItem("role");
-        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-      }
+    const epoch = requestEpoch.get(error?.config);
+    if ((status === 401 || status === 403) && epoch !== undefined && typeof window !== "undefined") {
+      useIsLoginStore.getState().expire(epoch);
     }
     return Promise.reject(error);
   },

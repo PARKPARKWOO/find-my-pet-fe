@@ -5,9 +5,12 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import Image from "next/image";
 import PostList from "@/app/_components/profile/PostList";
 import WithdrawSection from "@/app/_components/profile/WithdrawSection";
-import LocalStorage from "@/lib/localStorage";
+import useIsLoginStore from "@/store/loginStore";
+import BookmarkList from "@/app/_components/profile/BookmarkList";
 
 export default function Profile(){
+    const profile = useIsLoginStore(state => state.profile);
+    if (!profile) return null;
 
     return (
         <div className="w-full flex flex-col gap-10">
@@ -24,8 +27,8 @@ export default function Profile(){
                                 <AvatarFallback>-</AvatarFallback>
                             </Avatar>
                             <div className="flex flex-col h-full ">
-                                <span className="text-sm">{JSON.parse(LocalStorage.getItem('name')!)}</span>
-                                <span className="text-sm">{JSON.parse(LocalStorage.getItem('email')!)}</span>
+                                <span className="text-sm">{profile.name}</span>
+                                <span className="text-sm">{profile.email}</span>
                             </div>
                     </CardContent>
                 </Card>
@@ -37,7 +40,7 @@ export default function Profile(){
                 </div>
             </div>
           </div>
-          {/* 탈퇴는 되돌릴 수 없으니 본문과 섞지 않고 화면 맨 아래 별도 영역에 낮은 위계로 둔다. */}
+          <BookmarkList />
           <WithdrawSection/>
         </div>
     )

@@ -1,17 +1,17 @@
 import axios from "axios";
 import apiClient from "./api";
+import { signalSession } from "./sessionSync";
 
 /**
- * 프로필 캐시 비우기.
- *
- * 3키(email/name/role)는 로그아웃·탈퇴·401 인터셉터 세 곳에서 지워지므로 한 곳에 모아 둔다.
- * 반드시 멱등이어야 한다 — 인터셉터가 401 을 보고 먼저 지운 뒤 여기로 다시 들어오는 경로가 있다.
+ * 이전 버전에서 디스크에 저장했던 프로필만 지운다.
  */
 export function clearProfileCache(): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem("email");
-  window.localStorage.removeItem("name");
-  window.localStorage.removeItem("role");
+  try {
+    for (const key of ["email", "name", "role"]) window.localStorage.removeItem(key);
+  } catch {
+    // 브라우저 저장소를 차단해도 세션 확인 및 로그아웃은 계속한다.
+  }
 }
 
 /**
@@ -21,13 +21,15 @@ export function clearProfileCache(): void {
  * 게이트웨이가 passport 를 주입(이 경로는 강제 인증) → auth-server 가 쿠키/Redis refresh 를 정리한다.
  * 서버 폐기가 실패해도 클라이언트 로컬 프로필은 항상 비운다(best-effort).
  */
-export async function requestLogout(): Promise<void> {
+export async function requestLogout(): Promise<boolean> {
   try {
     await apiClient.post("/auth/token/revoke");
-  } catch {
-    // 서버 폐기 실패해도 로컬 정리는 진행한다.
+    return true;
+  } catch (error) {
+    return isUnauthorizedError(error);
   } finally {
     clearProfileCache();
+    signalSession("logout");
   }
 }
 

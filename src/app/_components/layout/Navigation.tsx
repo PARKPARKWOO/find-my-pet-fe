@@ -12,6 +12,7 @@ import NotificationBell from "@/app/_components/notification/NotificationBell";
 import { requestLogout } from "@/lib/auth";
 import { SITE_NAVIGATION } from "@/lib/siteNavigation";
 import useIsLoginStore from "@/store/loginStore";
+import { useToast } from "@/hooks/use-toast";
 
 const MOBILE_NAVIGATION = [
   ...SITE_NAVIGATION,
@@ -22,14 +23,24 @@ export default function Navigation() {
   const router = useRouter();
   const isLogin = useIsLoginStore((state) => state.isLogin);
   const setLogout = useIsLoginStore((state) => state.setLogout);
+  const [ending, setEnding] = useState(false);
+  const { toast } = useToast();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const closeMenu = () => setIsMenuOpen(false);
   const handleLogout = async () => {
     // HttpOnly 쿠키는 JS 로 못 지운다 → revoke API 로 서버가 쿠키/Redis 정리.
-    await requestLogout();
+    if (ending) return;
+    setEnding(true);
     setLogout();
-    router.push("/");
+    const revoked = await requestLogout();
+    setEnding(false);
+    if (!revoked) toast({
+      variant: "destructive",
+      title: "서버에서 로그아웃을 확인하지 못했어요.",
+      description: "공용 기기라면 연결을 확인하고 다시 로그아웃해 주세요.",
+    });
+    router.replace("/");
   };
 
   const registerCta = (className?: string) => {
@@ -38,6 +49,7 @@ export default function Navigation() {
       <Button
         className={className}
         onClick={closeMenu}
+        disabled={ending}
       >
         소식 등록
       </Button>
@@ -105,7 +117,7 @@ export default function Navigation() {
             </>
           ) : (
             <KakaoLoginDialog>
-              <Button variant="outline">로그인</Button>
+              <Button variant="outline" disabled={ending}>{ending ? "로그아웃 중…" : "로그인"}</Button>
             </KakaoLoginDialog>
           )}
           <button
