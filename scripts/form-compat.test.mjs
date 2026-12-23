@@ -77,7 +77,7 @@ test("저장은 명시적인 성공만 인정하고 응답 원문을 표시하�
     assert.equal(problem.uncertain, !status || status >= 500);
   }
   assert.match(writeProblem(400, { code: "NOT_ALLOWED_FILE_TYPE" }).message, /사진 형식/);
-  assert.match(writeProblem(400, { code: "INVALID_POST_INPUT" }).message, /글자 수/);
+  assert.match(writeProblem(400, { code: "INVALID_POST_INPUT" }).message, /글자 수.*사진/);
   assert.equal(writeProblem(500, { success: true }).uncertain, true);
 });
 
