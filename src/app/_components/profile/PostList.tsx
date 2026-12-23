@@ -44,6 +44,7 @@ export default function PostList(){
               title: "수정 완료",
               description: "상태가 수정되었습니다.",
             })
+            setRevision(value => value + 1)
         })  
       };
     

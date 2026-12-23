@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { APP_ORIGIN, FIXTURE_ORIGIN as api } from "./origins";
+import { APP_ORIGIN, FIXTURE_ORIGIN as api, productionBuild } from "./origins";
 
 const id = "e2e-lost-searching-dog";
 const path = "/lost/" + id;
@@ -170,6 +170,9 @@ test.describe("optional phone", () => {
     };
     const reports: unknown[] = [];
     let signedIn = true;
+    let refuse = true;
+    let reads = 0;
+    page.on("request", request => { if (request.url() === endpoint && request.method() === "GET") reads++; });
     for (const url of [api + "/api/v1/user/me", api + "/api/v1/auth/token/revoke", endpoint + "/sighting", endpoint + "/sightings"]) {
       await page.route(url, route => {
         const request = route.request();
@@ -182,7 +185,10 @@ test.describe("optional phone", () => {
         if (url.endsWith("/sightings")) return ok([]);
         if (request.method() !== "POST") return route.abort();
         if (url.endsWith("/revoke")) signedIn = false;
-        else reports.push(request.postDataJSON());
+        else if (refuse) {
+          refuse = false;
+          return route.fulfill({ headers, status: 403, json: { success: false } });
+        } else reports.push(request.postDataJSON());
         return ok(null);
       });
     }
@@ -190,8 +196,14 @@ test.describe("optional phone", () => {
     await page.getByRole("link", { name: "목격 제보하러 가기" }).click();
     await page.getByRole("button", { name: /여기서 봤어요/ }).click();
     await page.locator("#sightings input").fill("공원 방향");
-    await page.getByRole("button", { name: "제보하기", exact: true }).click();
+    const send = page.getByRole("button", { name: "제보하기", exact: true });
+    await send.click();
+    await expect(page.getByText("목격 제보 등록 실패")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("#sightings input")).toHaveValue("공원 방향");
+    await send.click();
     await expect.poll(() => reports).toEqual([{ lat: 37.1, lng: 127.2, note: "공원 방향" }]);
+    if (productionBuild) expect(reads).toBe(1);
     await page.getByRole("button", { name: "내 계정 메뉴" }).click();
     await page.getByRole("button", { name: "로그아웃" }).click();
     await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();

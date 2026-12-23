@@ -6,7 +6,7 @@ const path = "/lost/" + id;
 const headers = {
   "access-control-allow-origin": APP_ORIGIN,
   "access-control-allow-credentials": "true",
-  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+  "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
   "access-control-allow-headers": "content-type",
 };
 
@@ -14,14 +14,14 @@ test.beforeEach(({ baseURL }) => {
   test.skip(baseURL !== APP_ORIGIN || new URL(APP_ORIGIN).hostname !== "127.0.0.1", "local fixtures only");
 });
 
-async function mock(page: Page, options: { found?: boolean; pending?: Promise<void> } = {}) {
+async function mock(page: Page, options: { found?: boolean; pending?: Promise<void>; mine?: boolean } = {}) {
   const post = {
     id, title: "즐겨찾기 테스트 글", description: "공원에서 실종",
     missingAnimalStatus: options.found ? "FOUND" : "SEARCHING",
     place: "공원", time: "2020-05-01T09:10:11", author: "테스트 작성자", imageUrls: [],
     gratuity: 0, phoneNum: "", openChatUrl: null, isMine: false,
   };
-  const state = { saved: !!options.found, reads: 0, writes: [] as string[], fail: false };
+  const state = { saved: !!options.found, reads: 0, writes: [] as string[], fail: false, statuses: [] as string[] };
   await page.route("**/*", async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -35,7 +35,11 @@ async function mock(page: Page, options: { found?: boolean; pending?: Promise<vo
       case "/post/" + id:
         return ok(post);
       case "/posts/mine":
-        return ok([]);
+        return ok(options.mine ? [{ ...post, thumbnail: "" }] : []);
+      case "/post/renewal-status":
+        post.missingAnimalStatus = url.searchParams.get("missingAnimalStatus")!;
+        state.statuses.push(post.missingAnimalStatus);
+        return ok(null);
       case "/me/bookmarks":
         state.reads++;
         await options.pending;
@@ -81,8 +85,26 @@ test("마이페이지에서 완료된 글을 해제하고 상세에서 다시 �
   await expect(list.getByRole("link", { name: /완료.*즐겨찾기 테스트 글/ })).toHaveAttribute("href", path);
   await list.getByRole("button", { name: /즐겨찾기 해제/ }).click();
   await expect(list.getByText("즐겨찾기한 글이 없어요.")).toBeVisible();
+  await expect(list.getByRole("status")).toHaveText(/즐겨찾기 테스트 글.*해제했어요/);
+  await expect(list.getByRole("heading", { name: "즐겨찾기" })).toBeFocused();
   await page.goto(path);
   await expect.poll(() => state.reads).toBeGreaterThan(1);
   await expect(page.getByRole("button", { name: /즐겨찾기/ })).toHaveCount(0);
   expect(state.writes).toEqual(["DELETE"]);
+});
+
+test("완료로 바꾼 글을 새로고침 없이 다시 실종 상태로 되돌린다", async ({ page }) => {
+  const state = await mock(page, { mine: true });
+  await page.goto("/profile");
+  const change = async (question: RegExp) => {
+    await page.getByRole("button", { name: "상태 변경" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(question)).toBeVisible();
+    await dialog.getByRole("button", { name: "변경", exact: true }).last().click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await change(/완료 상태로 변경/);
+  await expect.poll(() => state.statuses).toEqual(["FOUND"]);
+  await change(/실종 상태로 변경/);
+  await expect.poll(() => state.statuses).toEqual(["FOUND", "SEARCHING"]);
 });

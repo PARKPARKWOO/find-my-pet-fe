@@ -48,6 +48,8 @@ function LoadPost({ id }: { id: string }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    // Showing a hidden draft again runs this effect. Keep the form that is open.
+    if (post) return;
     const controller = new AbortController();
     const { signal } = controller;
     apiClient.get(`/post/${id}`, { signal }).then(({ data }) => {
@@ -62,7 +64,7 @@ function LoadPost({ id }: { id: string }) {
       if (!signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, [id, attempt]);
+  }, [id, attempt, post]);
 
   if (failed) return (
     <div className="space-y-3 py-8 text-center" role="status">

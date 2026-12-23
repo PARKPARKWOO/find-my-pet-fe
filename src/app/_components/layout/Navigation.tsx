@@ -38,7 +38,7 @@ export default function Navigation() {
     if (!revoked) toast({
       variant: "destructive",
       title: "서버에서 로그아웃을 확인하지 못했어요.",
-      description: "공용 기기라면 연결을 확인하고 다시 로그아웃해 주세요.",
+      description: "공용 기기라면 페이지를 새로고침한 뒤 다시 로그아웃해 주세요.",
     });
     router.replace("/");
   };

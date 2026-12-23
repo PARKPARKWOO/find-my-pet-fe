@@ -1,57 +1,79 @@
 import { create } from "zustand";
 
-export type Profile = { email: string; name: string | null; role: string };
+export type Profile = { id?: string; email: string; name: string | null; role: string };
 
 interface ILogin {
   profile: Profile | null;
   isLogin: boolean;
   resolved: boolean;
   suspended: boolean;
+  /** The last check got no usable answer, so the visitor may still be logged in. */
+  unverified: boolean;
   epoch: number;
   revision: number;
+  /** AuthQueryCapture checks the session again whenever this changes. */
+  requests: number;
   beginCheck: () => number;
-  finishCheck: (epoch: number, profile: Profile | null) => void;
+  finishCheck: (epoch: number, profile: Profile | null, unverified?: boolean) => void;
+  requestCheck: (epoch?: number) => void;
   expire: (epoch: number) => void;
   setLogout: () => void;
+}
+
+// A server without member ids may send a missing email as "null". Never treat
+// two sessions without a usable identity as the same author.
+function identify({ id, email, role }: Profile) {
+  const member = id || (email.includes("@") ? email : "");
+  return member && member + " " + role;
 }
 
 // Never persist or broadcast the profile. Keep only the last draft owner's
 // identity in this tab so re-authentication can restore the correct form.
 const useIsLoginStore = create<ILogin>((set, get) => {
-  let owner: Pick<Profile, "email" | "role"> | null = null;
-  const guest = { isLogin: false, profile: null, suspended: false };
+  let owner = "";
+  let checked = false;
+  const guest = { isLogin: false, profile: null, suspended: false, unverified: false };
   return {
     ...guest,
     resolved: false,
     epoch: 0,
     revision: 0,
+    requests: 0,
     beginCheck() {
       const epoch = get().epoch + 1;
       set({ ...guest, epoch, resolved: false, suspended: !!owner });
       return epoch;
     },
-    finishCheck(epoch, profile) {
+    finishCheck(epoch, profile, unverified = false) {
       if (get().epoch !== epoch) return;
+      // The first answer belongs to the cookie this page already loaded with.
+      const first = !checked;
+      checked = true;
       if (!profile) {
-        set({ ...guest, resolved: true, suspended: !!owner });
+        set({ ...guest, resolved: true, suspended: !!owner, unverified });
         return;
       }
-      // A nullable legacy email may arrive as the string "null". Never
-      // treat two sessions without a usable identity as the same author.
-      const known = profile.email.includes("@");
-      const changed = !known || owner?.email !== profile.email || owner?.role !== profile.role;
-      owner = known ? { email: profile.email, role: profile.role } : null;
+      const next = identify(profile);
+      const changed = !first && (!next || next !== owner);
+      owner = next;
       set({
-        profile, isLogin: true, resolved: true, suspended: false,
+        profile, isLogin: true, resolved: true, suspended: false, unverified: false,
         revision: get().revision + (changed ? 1 : 0),
       });
+    },
+    // One refused request can be a passing failure. Ask the server again before
+    // giving up a page someone may still be writing on.
+    requestCheck(epoch) {
+      if (epoch !== undefined && (get().epoch !== epoch || !get().isLogin)) return;
+      set({ requests: get().requests + 1 });
     },
     expire(epoch) {
       if (get().epoch !== epoch || !get().isLogin) return;
       set({ ...guest, epoch: epoch + 1, resolved: true, suspended: !!owner, revision: get().revision + (owner ? 0 : 1) });
     },
     setLogout() {
-      owner = null;
+      owner = "";
+      checked = true;
       set({ ...guest, resolved: true, epoch: get().epoch + 1, revision: get().revision + 1 });
     },
   };

@@ -13,6 +13,8 @@ test("legacy site offers an FMP-only contact path until the scoped server is rea
   assert.match(source, /파인드마이펫 회원 탈퇴/);
   assert.match(source, /href="\/privacy#officer"/);
   assert.match(source, /href="\/notice\/fmp-policy"/);
+  // The live policy still promises self-service withdrawal until it is revised.
+  assert.match(source, /처리방침[^<]*마이페이지에서 직접 탈퇴[^<]*문의로만/);
   assert.doesNotMatch(source, /withdrawAccount|destroyMyServiceData|카카오 로그인 연동이 해제됩니다/);
 });
 

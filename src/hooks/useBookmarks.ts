@@ -37,6 +37,7 @@ export function useBookmarks() {
     setVersion(v => v + 1);
   }
 
+  /** Returns true only when the server confirmed a removal. */
   async function toggle(id: string, status: MissingAnimalStatus) {
     const method = bookmarkAction(items, id, status);
     const signal = active.current?.signal;
@@ -54,6 +55,7 @@ export function useBookmarks() {
       setItems(items.filter(item => item.id !== id));
       lock.current = false;
       setBusy(false);
+      return true;
     } catch {
       if (signal.aborted) return;
       // A timeout or conflict can mean another tab already changed the row.

@@ -2,19 +2,27 @@
 const channelName = "fmp:session";
 type Signal = "logout" | "check";
 
+// Some browsers refuse a channel when site data is blocked. Work without it.
+function openChannel() {
+  try {
+    return typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(channelName);
+  } catch {
+    return null;
+  }
+}
+
 export function signalSession(signal: Signal) {
   try {
     window.localStorage.setItem(channelName, signal + ":" + crypto.randomUUID());
   } catch {
-    if (typeof BroadcastChannel === "undefined") return;
-    const channel = new BroadcastChannel(channelName);
-    channel.postMessage(signal);
-    channel.close();
+    const channel = openChannel();
+    channel?.postMessage(signal);
+    channel?.close();
   }
 }
 
 export function watchSession(onSignal: (signal: Signal) => void) {
-  const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(channelName) : null;
+  const channel = openChannel();
   if (channel) channel.onmessage = event => {
     if (event.data === "check" || event.data === "logout") onSignal(event.data);
   };
