@@ -8,6 +8,14 @@ import { loadTypeScriptModule } from "./test-utils/load-typescript-module.mjs";
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const flowPath = path.join(projectRoot, "src/lib/withdrawalFlow.ts");
 
+test("legacy site offers an FMP-only contact path until the scoped server is ready", () => {
+  const source = fs.readFileSync(path.join(projectRoot, "src/app/_components/profile/WithdrawSection.tsx"), "utf8");
+  assert.match(source, /파인드마이펫 회원 탈퇴/);
+  assert.match(source, /href="\/privacy#officer"/);
+  assert.match(source, /href="\/notice\/fmp-policy"/);
+  assert.doesNotMatch(source, /withdrawAccount|destroyMyServiceData|카카오 로그인 연동이 해제됩니다/);
+});
+
 function getFlow() {
   assert.ok(fs.existsSync(flowPath), "withdrawal flow module must exist");
   return loadTypeScriptModule(flowPath);
